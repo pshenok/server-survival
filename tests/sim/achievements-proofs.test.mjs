@@ -556,12 +556,14 @@ function playMarathon({ onCall = false } = {}) {
     if (cdn) createConnection(cdn.id, s3b.id);
     s3s.push(s3b);
   });
-  // On Call only: Node down can take the ONE CDN offline, and a dead front
-  // door is closed (the entry picker still sends it STATIC and it fails,
-  // src/sim/pager.js), so at minute ten's traffic a down CDN ends the run
-  // in the ten seconds Repair now takes (measured: seeds 103 and 106 of
-  // 101-108). The page's lesson, a single point of failure has to pay, is
-  // answered the way a veteran would: a second CDN on both buckets.
+  // On Call only: a second CDN on both buckets, the way a veteran answers
+  // Node down on the one CDN. It was bought because a down CDN used to end
+  // the run (the entry picker sent it STATIC and it failed; seeds 103 and
+  // 106 of 101-108, at 775 s and 755 s). Since phase C that no longer
+  // happens: PagerBot repairs the CDN in place inside its 20 s warning (C3),
+  // and a pulled CDN is skipped by STATIC, which takes the WAF path (C4).
+  // Re-measured at C4 without it: alive at 1000 s on all 8 seeds (see the
+  // describe below). Kept as the veteran's redundancy, not as a fix.
   // Classic never buys it, so its run is the one it always was.
   if (onCall) {
     buy((t, m) => s3s.length >= 2 && m >= 100, () => {
@@ -727,6 +729,13 @@ describe("survival marathon — quarter_hour + high_score_200k proven at 900s", 
 // 219.7k, reputation floor 64-88, 16-19 pages, none crashed. Without the
 // second CDN 6 of 8: seeds 103 and 106 end at 775 s and 755 s, each within
 // ten seconds of Node down on the one CDN.
+// Re-measured 2026-12-08 at phase C unit 4 (seeds 101-108, the same build):
+// with the second CDN alive at 1000 s on all 8, score at 900 s 214.0k-
+// 218.3k, reputation floor 47.9-92.0, 15-19 pages, none crashed; WITHOUT it
+// alive on all 8 too, score 213.0k-219.4k, floor 55.3-90.6, 17-19 pages.
+// Both rows are the same digit for digit before and after C4 (no run met a
+// lone CDN pulled): C3's warning is what made the second CDN unneeded, since
+// PagerBot repairs the one CDN in place. The step stays (see it above).
 describe("survival marathon under On Call — quarter_hour + high_score_200k with PagerBot", () => {
   it("the veteran build, a second CDN, the pager on and PagerBot answering, survives to 900s+ past 200k", () => {
     const { dead, scoreAt900, minRep, decisions, eventsFired } = playMarathon({ onCall: true });

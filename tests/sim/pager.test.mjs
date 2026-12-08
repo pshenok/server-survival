@@ -160,6 +160,21 @@
 //   - B8 re-run with PagerBot answering at 5, 15 and 25 s, and every table
 //     after it (the C3 table below); the B10, B11 and C1 pins rewritten
 //
+// And from C4's (phase C unit 4: a pulled CDN, STATIC only; the routing is
+// src/core/actions.js routeRequestToEntry), at the bottom of the file:
+//   - STATIC skips a CDN only while its page has it pulled (down, or under a
+//     repair after the pull): never in its warning or a repair in place, and
+//     it is back at the CDN once the repair closes; with a second CDN in
+//     rotation it stays at the edge, on that one
+//   - with the CDN pulled STATIC is served by the WAF path (WAF, ALB,
+//     Compute, S3): no failure, nothing lands on the CDN
+//   - a pulled lone WAF still fails its traffic (an attack removed, not a
+//     breach) and READ, WRITE and MALICIOUS never reach the CDN; with the
+//     CDN pulled too, STATIC fails at the WAF and nothing goes to the CDN
+//   - Classic routing unchanged: STATIC at the CDN, the WAF way only while a
+//     SERVICE_OUTAGE has it, a lone CDN with an open breaker still takes it
+//   - B8 and B10 re-run (the C4 table below)
+//
 // ---------------------------------------------------------------------------
 // GO/NO-GO, measured 2026-12-08 on the survival-run harness (real resetGame,
 // animate()'s frame order, dt 0.1, Math.random pinned per seed), the first 5
@@ -730,6 +745,68 @@
 // 98.8). DIRECTION: "earned; the outage is counted at the pull": met. The
 // replay now stops at 6:17 (see the test for why).
 // ---------------------------------------------------------------------------
+// C4, A PULLED CDN, STATIC ONLY, measured 2026-12-08 (same harness, board,
+// seeds and CONFIG numbers as every table above; nothing tuned). The STATIC
+// step of routeRequestToEntry (src/core/actions.js) now skips a CDN whose
+// Node down page has pulled it, and STATIC enters by the DNS/WAF path, as
+// with Classic's SERVICE_OUTAGE: on the on-call board the WAF, the ALB, the
+// Compute and the Compute's own S3 link. Before, the entry picker's
+// no-alternative rule sent STATIC to the pulled CDN, where it failed. No
+// other traffic routes differently: READ, WRITE and MALICIOUS never went to
+// a CDN, and a pulled lone WAF still fails what reaches it.
+//
+// HOW TO READ THE CHANGES. A run is the same frame for frame until a CDN is
+// pulled with no other CDN in rotation; from there STATIC is served instead
+// of failing, and the draws differ. Since C3 that takes a CDN left past its
+// 20 s warning: PagerBot at 5 s and 15 s and ScriptBot repair it in place,
+// so their runs keep every digit. Only the 25 s answer and a bot that never
+// answers meet it.
+//
+// B8 (SS_SWEEP=1; both kinds, random events off, cap 25:00): PagerBot at
+// 5 s, at 15 s, IdleBot and the events-on row are unchanged, digit for
+// digit. PagerBot at 25 s:
+//   seed    after C3  after C4  what ends it after C4
+//   0x5eed   7:07.0    7:07.0   Node down on the ALB at 6:42.9 (unchanged)
+//   0x1234  11:17.0   11:17.0   Node down on the ALB at 10:54.0 (unchanged)
+//   0xabcd   6:31.2    7:49.7   Node down on the ALB at 7:26.4
+//   0x0f0f  11:28.5   11:28.5   Node down on the Compute and the DB at 11:04.6 (unchanged)
+//   0x7777  12:43.7   12:39.3   Node down on the WAF at 12:16.5
+//   median  11:17.0   11:17.0   past 15:00 0/5, as before
+// Traced (.investigations/2026-12-08-on-call-phase-c/U16/trace-*.txt): on
+// both seeds that moved, a CDN page is left to its pull and answered 5 s
+// later with Repair now (0xabcd pulled at 5:21.9, 0x7777 at 7:56.5). Before
+// C4 STATIC failed for those 10 s (42 and 102 STATIC failures; reputation
+// 100 -> 71.5 on 0xabcd, 89.3 -> 10.1 on 0x7777). After it only what was on
+// the CDN or flying to it at the pull fails (1 and 11), and reputation is
+// back at 100 and 99.2 before the repair ends. From there the draws differ:
+// 0xabcd lives 78.5 s longer, to Node down on the ALB; 0x7777 ends 4.4 s
+// earlier, to Node down on the WAF at 12:16.5 (before, the slot at 12:16.7
+// took the CDN, and its pull ended the run).
+// AGAINST DIRECTION.md's 25 s prediction ("runs end to Node down on the ALB,
+// WAF or Compute"): now all five do (the ALB three times, the Compute once
+// with the DB, the WAF once); the CDN, one of the five ends after C3, is no
+// longer a cause. The median stays 11:17.0, not near 8:29.3 (the C3 table
+// says why).
+//
+// B10 (the gate, cap 20:00, bursts on): IdleBot and PagerBot unchanged,
+// digit for digit (medians 4:06.5 and 10:03.4, 0/5 at 20:00), and so are its
+// SS_SWEEP=1 rows (bursts only, leak only, both kinds with the events off,
+// + ALB + Compute): no run in them leaves a lone CDN to its pull.
+// The pins in the gate (B10, B11, C1's ScriptBot and ScriptIdle, the
+// failover_proven replay) keep every digit; none is rewritten.
+// SS_SWEEP=1, the one other row that moved: C1's ScriptIdle with the random
+// events off, 0x7777 9:26.3 -> 9:26.6 (end money $4,703 -> $4,721; median
+// 9:26.3 -> 9:26.6, 0/5). Its CDN, paged at 8:59.8, is pulled at 9:19.8 and
+// never answered. STATIC now takes the WAF path, but the S3 behind the
+// Compute has been pulled since 6:58.2, so STATIC fails at the Compute
+// instead of at the CDN, and the run ends 0.3 s later.
+//
+// The B10 On Call trophy proof (tests/sim/achievements-proofs.test.mjs) buys a
+// second CDN because a down CDN used to end it. Re-measured on seeds 101-108
+// without it: alive at 1000 s on all 8, the same digits before and after C4
+// (no run left a lone CDN to its pull: C3's warning answered it). The step
+// is kept, as the veteran's redundancy; see the proof's notes.
+// ---------------------------------------------------------------------------
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from "vitest";
 import { STATE, CONFIG, resetWorld, place, connect } from "../helpers/sim-world.mjs";
@@ -763,7 +840,7 @@ import {
 import { achievements } from "../../src/achievements/achievements.js";
 import { REAL_RANDOM, frame as campaignFrame } from "../helpers/campaign-play.mjs";
 import { resetGame } from "../../game.js";
-import { spawnRequest } from "../../src/core/actions.js";
+import { removeRequest, routeRequestToEntry, spawnRequest } from "../../src/core/actions.js";
 import { Request } from "../../src/entities/Request.js";
 import {
   endRandomEvent,
@@ -4418,5 +4495,159 @@ describe("C2: no scale-in while a restart runs", () => {
     compute.asgCooldown = 0;
     expect(compute.page ?? null).toBeNull();
     expect(firstRetire(compute, 300)).toBe(holdFrames(CONFIG.autoscaling.sustainSec));
+  });
+});
+
+// ======================================== C4: a pulled CDN, STATIC only
+
+describe("C4: a pulled CDN is skipped by STATIC only", () => {
+  afterEach(() => {
+    if (STATE.intervention?.activeEvent) endRandomEvent();
+  });
+
+  // Where routeRequestToEntry sends one request of `type`: the type of the
+  // entry node it flies to, or null when it fails at the Internet. A probe:
+  // the request is taken back off the board, its slot on the target given
+  // back, so it leaves nothing behind.
+  function entryOf(type) {
+    const req = new Request(type);
+    STATE.requests.push(req);
+    routeRequestToEntry(req, type);
+    const to = req.isMoving ? req.target : null;
+    if (to) to.incomingCount--;
+    removeRequest(req);
+    return to ? to.type : null;
+  }
+  const TYPES = ["STATIC", "READ", "WRITE", "UPLOAD", "SEARCH", "MALICIOUS"];
+  const entries = () => Object.fromEntries(TYPES.map((t) => [t, entryOf(t)]));
+  // The reference board's two doors: everything by the WAF, STATIC by the CDN.
+  const VIA_WAF = Object.fromEntries(TYPES.map((t) => [t, "waf"]));
+  const AS_BUILT = { ...VIA_WAF, STATIC: "cdn" };
+  const STATIC_ONLY = { STATIC: 1, READ: 0, WRITE: 0, UPLOAD: 0, SEARCH: 0, MALICIOUS: 0, INFERENCE: 0 };
+
+  // The types of whatever is on the CDN or flying to it right now, added to `into`.
+  function onNode(node, into) {
+    for (const r of STATE.requests) if (r.isMoving && r.target === node) into.add(r.type);
+    for (const r of [...node.queue, ...node.processing.map((job) => job.req)]) into.add(r.type);
+    return into;
+  }
+
+  it("STATIC leaves the CDN only while it is pulled: not in its warning, not repaired in place, and back once repaired", () => {
+    const { cdn } = survivalWorld({ rps: 0 });
+    expect(entries()).toEqual(AS_BUILT);
+    // Failing its health checks, the CDN is still in rotation.
+    openDownPage(cdn);
+    expect(cdn.page.phase).toBe("warning");
+    expect(entries()).toEqual(AS_BUILT);
+    // Repaired in place: it never leaves rotation.
+    expect(repairNow(cdn)).toBe(true);
+    expect(cdn.page.offline).toBe(false);
+    expect(entries()).toEqual(AS_BUILT);
+    runFor(DOWN.repairNowSec + 0.5);
+    expect(cdn.page).toBeNull();
+    // Pulled: STATIC takes the WAF path; nothing else ever came to the CDN.
+    openDownPage(cdn, { pulled: true });
+    expect(entries()).toEqual(VIA_WAF);
+    // Under its repair after the pull it is still out of rotation.
+    expect(repairSlowly(cdn)).toBe(true);
+    expect(entries()).toEqual(VIA_WAF);
+    runFor(DOWN.repairSlowSec + 0.5);
+    expect(cdn.page).toBeNull();
+    expect(entries()).toEqual(AS_BUILT);
+  });
+
+  it("with a second CDN, STATIC stays at the edge: the pulled one is skipped for the one in rotation", () => {
+    const { cdn, s3 } = survivalWorld({ rps: 0 });
+    const cdn2 = place("cdn");
+    connect("internet", cdn2);
+    connect(cdn2, s3);
+    openDownPage(cdn, { pulled: true });
+    for (let i = 0; i < 4; i++) expect(entryOf("STATIC")).toBe("cdn");
+    const req = new Request("STATIC");
+    STATE.requests.push(req);
+    routeRequestToEntry(req, "STATIC");
+    expect(req.target).toBe(cdn2);
+  });
+
+  it("with the CDN pulled, STATIC is served by the WAF path (WAF, ALB, Compute, S3): no failure, nothing lands on the CDN", () => {
+    vi.useFakeTimers();
+    const { cdn, waf } = survivalWorld({ rps: 8, board: referenceBoardT3 });
+    STATE.trafficDistribution = { ...STATIC_ONLY };
+    runFor(10);
+    // What was on the CDN or flying to it ends with the pull, as on any node.
+    openDownPage(cdn, { pulled: true });
+    tick();
+    const failed = STATE.failures.STATIC;
+    const served = STATE.requestsProcessed;
+    const seen = new Set();
+    let viaWaf = 0;
+    runFor(30, () => {
+      onNode(cdn, seen);
+      viaWaf += waf.queue.length + waf.processing.length;
+    });
+    expect([...seen]).toEqual([]);
+    expect(cdn.incomingCount).toBe(0);
+    expect(viaWaf).toBeGreaterThan(0);
+    expect(STATE.failures.STATIC - failed).toBe(0);
+    // 8 rps for 30 s, all of it STATIC: served, less what is still in the air.
+    expect(STATE.requestsProcessed - served).toBeGreaterThan(200);
+  }, SHORT_TIMEOUT_MS);
+
+  it("a pulled lone WAF still fails its traffic: READ, WRITE and attacks never reach the CDN, attacks are removed, not breaches", () => {
+    vi.useFakeTimers();
+    const { waf, cdn } = survivalWorld({ rps: 10 });
+    runFor(10);
+    openDownPage(waf, { pulled: true });
+    // The front door is closed, and the CDN in rotation keeps its STATIC.
+    expect(entries()).toEqual(AS_BUILT);
+    const breaches = STATE.failures.MALICIOUS;
+    const blocked = STATE.score.maliciousBlocked;
+    const noRoute = STATE.failuresByReason[FAIL_REASONS.NO_ROUTE] || 0;
+    const staticFailed = STATE.failures.STATIC;
+    const seen = new Set();
+    runFor(10, () => {
+      expect(waf.queue).toHaveLength(0);
+      onNode(cdn, seen);
+    });
+    expect([...seen]).toEqual(["STATIC"]);
+    expect(STATE.failures.MALICIOUS).toBe(breaches);
+    expect(STATE.score.maliciousBlocked).toBe(blocked);
+    expect(STATE.failuresByReason[FAIL_REASONS.BREACH]).toBeUndefined();
+    expect(STATE.failuresByReason[FAIL_REASONS.NO_ROUTE] - noRoute).toBeGreaterThan(30);
+    expect(STATE.failures.STATIC).toBe(staticFailed);
+
+    // The CDN pulled too: STATIC has no door left but the dead WAF, and
+    // fails there with the rest. Nothing at all goes to the CDN.
+    openDownPage(cdn, { pulled: true });
+    expect(entries()).toEqual(VIA_WAF);
+    const staticBefore = STATE.failures.STATIC;
+    seen.clear();
+    runFor(10, () => onNode(cdn, seen));
+    expect([...seen]).toEqual([]);
+    expect(STATE.failures.STATIC - staticBefore).toBeGreaterThan(5);
+    expect(STATE.failures.MALICIOUS).toBe(breaches);
+    expect(STATE.failuresByReason[FAIL_REASONS.BREACH]).toBeUndefined();
+  });
+
+  it("Classic routing is unchanged: STATIC at the CDN, the WAF way only while a SERVICE_OUTAGE has the CDN, and a lone tripped CDN still gets it", () => {
+    resetWorld({ money: 1e9, gameMode: "survival" });
+    const { cdn } = buildReferenceBoard();
+    expect(STATE.pager.enabled).toBe(false);
+    expect(entries()).toEqual(AS_BUILT);
+    // Classic's outage disables the CDN (isDisabled): STATIC takes the WAF
+    // path until it ends, as it always has.
+    triggerRandomEvent("SERVICE_OUTAGE", 30000, cdn.id);
+    expect(cdn.isDisabled).toBe(true);
+    expect(entries()).toEqual(VIA_WAF);
+    endRandomEvent();
+    expect(cdn.isDisabled).toBe(false);
+    expect(entries()).toEqual(AS_BUILT);
+    // An open breaker is not a pull: the entry picker's no-alternative rule
+    // still sends the only CDN its STATIC.
+    cdn.breakerState = "open";
+    expect(isRoutable(cdn)).toBe(false);
+    expect(entries()).toEqual(AS_BUILT);
+    // No Classic node ever has a page.
+    expect(STATE.services.every((s) => (s.page ?? null) === null)).toBe(true);
   });
 });
