@@ -639,7 +639,9 @@ body.event-active {
   border-left-color: #f59e0b;
 }
 
-.oc-card.oc-phase-restarting {
+/* A fix under way: a leak's restart, a down node's repair. */
+.oc-card.oc-phase-restarting,
+.oc-card.oc-phase-repairing {
   border-color: rgba(34, 211, 238, 0.4);
   border-left-color: #22d3ee;
 }
@@ -687,7 +689,8 @@ body.event-active {
   box-shadow: 0 0 8px #f59e0b;
 }
 
-.oc-phase-restarting .oc-dot {
+.oc-phase-restarting .oc-dot,
+.oc-phase-repairing .oc-dot {
   background: #22d3ee;
   box-shadow: 0 0 8px #22d3ee;
 }

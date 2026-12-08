@@ -1025,4 +1025,10 @@ export const DE_TRANSLATIONS = {
     "oncall_fixed": "Behoben in {s}s.",
     "oncall_more": "+{n} weitere Pages",
     "oncall_show_node": "{type} auf dem Spielfeld zeigen",
+    "oncall_down_title": "PAGE · {type} ist ausgefallen",
+    "oncall_down_body": "Der Knoten bleibt ausgefallen, bis du ihn reparierst.",
+    "oncall_down_repairing": "{type} wird repariert. Wieder da in {s}s.",
+    "oncall_repair_now": "Jetzt reparieren · ${cost}",
+    "oncall_repair_slow": "Langsam reparieren · gratis · {s}s",
+    "oncall_repair_no_money": "Nicht genug Geld: Jetzt reparieren kostet ${cost}.",
 };

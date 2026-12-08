@@ -1025,4 +1025,10 @@ export const PT_BR_TRANSLATIONS = {
     "oncall_fixed": "Resolvido em {s}s.",
     "oncall_more": "+{n} alertas",
     "oncall_show_node": "Mostrar {type} no tabuleiro",
+    "oncall_down_title": "ALERTA · {type} caiu",
+    "oncall_down_body": "Fica fora do ar até você consertar.",
+    "oncall_down_repairing": "{type} em reparo. Volta em {s}s.",
+    "oncall_repair_now": "Reparar agora · ${cost}",
+    "oncall_repair_slow": "Reparar devagar · grátis · {s}s",
+    "oncall_repair_no_money": "Dinheiro insuficiente: reparar agora custa ${cost}.",
 };

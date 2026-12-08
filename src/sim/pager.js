@@ -2,10 +2,13 @@
 //
 // The rule of the release: the board fails a little before it fails a lot,
 // and anything that breaks stays broken until you act. This file is the
-// "stays broken" half. It schedules pages; this unit has one kind, the
-// MEMORY LEAK, on Compute and Container nodes. The fixes are the plain
-// functions restartNode() and replaceNode(), which a bot (the headless
-// harness's PagerBot) or a page card (src/ui/oncall-ui.js, phase B) calls.
+// "stays broken" half. It schedules pages of two kinds: the MEMORY LEAK on
+// Compute and Container nodes (from 3:00), and NODE DOWN on any service on
+// the request path (from 5:00, phase B unit 8; it is what replaces the
+// SERVICE_OUTAGE random event in On Call). The fixes are plain functions,
+// restartNode() and replaceNode() for a leak, repairNow() and repairSlowly()
+// for a node that is down, which a bot (the headless harness's PagerBot) or
+// a page card (src/ui/oncall-ui.js) calls.
 //
 // OFF FOR PLAYERS (CONFIG.pager.enabled stays false) until On Call ships.
 // The one way in is the PREVIEW SWITCH: `?oncall=1` in the page URL turns the
@@ -82,6 +85,38 @@
 //                 an old node's tripped breaker would keep the new one out
 //                 of rotation for seconds, which is downtime by another name.
 //
+// A NODE DOWN page (CONFIG.pager.down) has no warning and no ramp: the node
+// is offline from the moment it opens (`page.offline`, the same hook as the
+// crash) and stays down until it is repaired. Whatever was on it when it
+// went down (its queue, its work in progress, a GPU's batch, an Inference
+// Gateway's deadline entries, a Stream's partitions) and whatever was in the
+// air to it ends at once, and so does anything that lands on it later: a
+// request fails through failRequest(NO_ROUTE) directly, never failOrPark,
+// so a DLQ cannot hide it. A MALICIOUS one is removed instead, the region
+// outage's rule (core/events.js terminateInDeadRegion): an attack that died
+// on a dead node did not breach anything. It counts as an outage
+// (STATE.resilience.outages) when it opens, so failover_proven keeps its
+// source in On Call. The fixes:
+//
+//   repairNow     the repair price (Math.ceil of the build price times
+//                 CONFIG.survival.degradation.repairCostPercent, the same
+//                 number as the health Repair), back up in repairNowSec (5 s).
+//                 Also speeds up a slow repair that has more than 5 s left.
+//   repairSlowly  free, back up in repairSlowSec (60 s).
+//   Either way the node comes back repaired: full health and a closed
+//   breaker (a tripped breaker would keep it out longer than the repair
+//   said, Replace's reasoning).
+//
+// Nothing here knows about redundancy, on purpose: routing decides what a
+// down node costs. Every routing site skips an offline node (isRoutable), so
+// with a sibling of the same role that upstream already routes to, the
+// traffic goes there and the free repair costs nothing the player can see;
+// a single point of failure has no such path, and its traffic fails until
+// the node is back. Paying is the way to make that shorter. (A front door
+// that is the only one of its type still receives its traffic, the entry
+// picker's no-alternative rule in core/actions.js, and fails it: a dead
+// front door is closed, not open.)
+//
 // How it reaches the simulation (three hooks, all no-ops for a node without
 // a page, so campaign and sandbox are untouched by construction; the pager
 // only ever opens pages in survival):
@@ -95,26 +130,37 @@
 //
 // State: STATE.pager (plain data, so a save stays serializable; resetPager()
 // rebuilds it on resetGame and on loadGameState) and service.page, the open
-// page of that node or null. One page per node, never two. A page that
-// closes keeps a note of how (page.closed: "restart", "replace", or "dropped"
-// when its node was demolished) and when (page.closedAt), so the card that
-// showed it can say "Fixed in 12s" after it has left STATE.pager.pages.
+// page of that node or null. One page per node, never two, whatever its
+// kind. A page that closes keeps a note of how (page.closed: "restart",
+// "replace", "repair", or "dropped" when its node was demolished) and when
+// (page.closedAt), so the card that showed it can say "Fixed in 12s" after
+// it has left STATE.pager.pages.
 //
-// Randomness: the schedule draws Math.random exactly twice per slot (which
-// node, then the gap to the next slot; only the gap when no node qualifies),
-// so a harness that pins Math.random pins the pager too.
+// The schedule: one slot every 60-80 s from 3:00. A slot picks a page kind,
+// among the kinds already unlocked that have a node free of pages, by
+// CONFIG.pager.mix, then a node of that kind.
+//
+// Randomness: the schedule draws Math.random exactly twice per slot (what
+// and where, then the gap to the next slot; only the gap when no node
+// qualifies), so a harness that pins Math.random pins the pager too. The
+// first draw picks the kind by its weight and, rescaled inside that kind's
+// share, the node; with one kind in play that is the plain node draw, so
+// the schedule before 5:00, or with mix.down at 0, is the leak-only one.
 
-import { CONFIG } from "../config.js";
+import { CONFIG, TRAFFIC_TYPES } from "../config.js";
 import { STATE } from "../state.js";
 // Runtime-only cycle (pager.js -> actions.js -> ... -> Service.js ->
 // pager.js): hoisted function declarations, only dereferenced at runtime,
 // long after every module has evaluated (the established pattern).
-import { failRequest, flashMoney } from "../core/actions.js";
+import { failRequest, flashMoney, removeRequest } from "../core/actions.js";
 import { FAIL_REASONS } from "../core/failure-reasons.js";
 import { instanceCount, refreshSatellites, warmupFor } from "./autoscaling.js";
 import { initBreaker } from "./circuit-breaker.js";
 
 const LEAK = "leak";
+const DOWN = "down";
+// The order a slot's draw walks the kinds in (see "Randomness" above).
+const KINDS = [LEAK, DOWN];
 
 /** Whether a page URL's query string carries the preview switch, ?oncall=1. */
 function readOnCallSwitch(search) {
@@ -187,7 +233,7 @@ function isFleet(service) {
  */
 function restartRolls(service) {
     const page = service?.page;
-    return !!page && page.phase !== "crashed" && isFleet(service);
+    return !!page && page.kind === LEAK && page.phase !== "crashed" && isFleet(service);
 }
 
 /**
@@ -236,6 +282,45 @@ function openLeakPage(service) {
     return page;
 }
 
+/** Whether a Node down page can land on this node (CONFIG.pager.down). */
+function canGoDown(service) {
+    return !!service && !CONFIG.pager.down.excludeTypes.includes(service.type);
+}
+
+/**
+ * Open a Node down page on `service` (the scheduler's own path; exported for
+ * tests, the debug hook and the UI). The node goes offline at once, what was
+ * on it or on its way to it ends, and the outage is counted. Returns the
+ * page, or null when the node's type never goes down or it already has a
+ * page.
+ */
+function openDownPage(service) {
+    const pager = STATE.pager;
+    if (!pager || !service || service.page) return null;
+    if (!canGoDown(service)) return null;
+    const page = {
+        id: ++pager.seq,
+        kind: DOWN,
+        serviceId: service.id,
+        openedAt: STATE.elapsedGameTime || 0,
+        // "down" until a repair is chosen, then "repairing" for `left`
+        // seconds, by `repair` ("now" or "slow").
+        phase: "down",
+        left: 0,
+        offline: true,
+        repair: null,
+    };
+    pager.pages.push(page);
+    pager.stats.opened++;
+    service.page = page;
+    if (STATE.resilience) STATE.resilience.outages++;
+    for (const req of STATE.requests.slice()) {
+        if (req.isMoving && req.target === service) endOnDownNode(req);
+    }
+    sweepDownNode(service);
+    return page;
+}
+
 /**
  * The capacity hook (Service.getEffectiveCapacity): the node's capacity in
  * units of one ready instance, or null when no page touches it, which keeps
@@ -244,6 +329,7 @@ function openLeakPage(service) {
 function pagerCapacityUnits(service) {
     const page = service.page;
     if (!page) return null;
+    if (page.kind === DOWN) return 0; // down, or being repaired: offline
     const n = service.instances || 1;
     switch (page.phase) {
         case "failing":
@@ -292,6 +378,37 @@ function sweepCrashedNode(service) {
     for (const req of caught) failOnCrashedNode(req);
 }
 
+// End one request that is on, or on its way to, a node that is down: the
+// crash's rule (give an in-flight request's incomingCount slot back, freeze
+// it), then failRequest directly, never failOrPark. A MALICIOUS request is
+// removed instead: the attack died on a dead node, it breached nothing (the
+// region outage's rule, core/events.js terminateInDeadRegion).
+function endOnDownNode(req) {
+    if (req.isMoving && req.target && typeof req.target.incomingCount === "number") {
+        req.target.incomingCount = Math.max(0, req.target.incomingCount - 1);
+    }
+    req.isMoving = false;
+    if (req.type === TRAFFIC_TYPES.MALICIOUS) removeRequest(req);
+    else failRequest(req, FAIL_REASONS.NO_ROUTE);
+}
+
+// Everything a down node holds: its queue and work in progress, and the
+// backlogs the tick-nodes keep beside them (a GPU's batch, an Inference
+// Gateway's deadline entries, a Stream's partitions). Run when it goes down
+// and every frame after, so a request that lands on it (from a path that
+// skips routing, like a front door with no alternative) ends on the next
+// frame instead of waiting in a dead queue.
+function sweepDownNode(service) {
+    const caught = [
+        ...service.queue.splice(0),
+        ...service.processing.splice(0).map((job) => job.req),
+        ...(service.batch ? service.batch.splice(0) : []),
+        ...(service.pending ? service.pending.splice(0).map((entry) => entry.req) : []),
+        ...(service.partitions ? service.partitions.flatMap((part) => part.splice(0)) : []),
+    ];
+    for (const req of caught) endOnDownNode(req);
+}
+
 function crash(service, page, overshoot) {
     const leak = CONFIG.pager.leak;
     page.phase = "crashed";
@@ -307,8 +424,9 @@ function crash(service, page, overshoot) {
     sweepCrashedNode(service);
 }
 
-// Close a page. `how` is "restart" or "replace" for a fix, null when the
-// node is gone (demolished): that page is dropped, not counted as fixed.
+// Close a page. `how` is "restart", "replace" or "repair" for a fix, null
+// when the node is gone (demolished): that page is dropped, not counted as
+// fixed.
 function closePage(page, service, how) {
     const pager = STATE.pager;
     pager.pages = pager.pages.filter((p) => p !== page);
@@ -361,10 +479,28 @@ function advanceRestart(page, service, dt) {
     closePage(page, service, "restart");
 }
 
+// One frame of a Node down page: whatever landed on the node ends, and a
+// repair under way counts down. A repaired node comes back fresh: full
+// health and a closed breaker (see the header).
+function advanceDown(page, service, dt) {
+    sweepDownNode(service);
+    if (page.phase !== "repairing") return;
+    page.left -= dt;
+    if (page.left > 0) return;
+    service.health = 100;
+    service.updateHealthVisual?.();
+    initBreaker(service);
+    closePage(page, service, "repair");
+}
+
 function advancePage(page, dt) {
     const service = serviceById(page.serviceId);
     if (!service) {
         closePage(page, null, null);
+        return;
+    }
+    if (page.kind === DOWN) {
+        advanceDown(page, service, dt);
         return;
     }
     if (page.phase === "restarting") {
@@ -403,6 +539,51 @@ function drawGapSec() {
     return cfg.minIntervalSec + Math.random() * (cfg.maxIntervalSec - cfg.minIntervalSec);
 }
 
+// Whether a page kind is in the schedule at this game time: the leak from the
+// first slot (CONFIG.pager.unlockSec), Node down from its own unlock.
+function kindUnlocked(kind, now) {
+    if (kind === DOWN) return now >= CONFIG.pager.down.unlockSec;
+    return true;
+}
+
+function eligible(kind, service) {
+    if (kind === DOWN) return canGoDown(service);
+    return CONFIG.pager.leak.types.includes(service.type);
+}
+
+/**
+ * What a slot opens: { kind, service }, or null when no unlocked kind with a
+ * weight has a node free of pages. Draws Math.random once, and only when
+ * there is something to draw (see "Randomness" in the header).
+ */
+function drawPage(now) {
+    const pools = [];
+    for (const kind of KINDS) {
+        const weight = CONFIG.pager.mix?.[kind] ?? 1;
+        if (!(weight > 0) || !kindUnlocked(kind, now)) continue;
+        const nodes = STATE.services.filter((s) => !s.page && eligible(kind, s));
+        if (nodes.length > 0) pools.push({ kind, weight, nodes });
+    }
+    if (pools.length === 0) return null;
+    const total = pools.reduce((sum, p) => sum + p.weight, 0);
+    const r = Math.random();
+    let start = 0;
+    for (let i = 0; i < pools.length; i++) {
+        const pool = pools[i];
+        const last = i === pools.length - 1;
+        const end = last ? 1 : start + pool.weight / total;
+        if (last || r < end) {
+            // r rescaled inside this kind's share picks the node: with one
+            // kind in play (start 0, end 1) it is r itself.
+            const u = (r - start) / (end - start);
+            const index = Math.min(pool.nodes.length - 1, Math.floor(u * pool.nodes.length));
+            return { kind: pool.kind, service: pool.nodes[index] };
+        }
+        start = end;
+    }
+    return null;
+}
+
 /**
  * One frame of the pager, from animate() after the random events, on the
  * game-scaled dt. Survival only, and only while STATE.pager.enabled.
@@ -413,13 +594,11 @@ function updatePager(dt) {
 
     for (const page of pager.pages.slice()) advancePage(page, dt);
 
-    if ((STATE.elapsedGameTime || 0) >= pager.nextPageAt) {
-        const candidates = STATE.services.filter(
-            (s) => !s.page && CONFIG.pager.leak.types.includes(s.type)
-        );
-        if (candidates.length > 0) {
-            openLeakPage(candidates[Math.floor(Math.random() * candidates.length)]);
-        }
+    const now = STATE.elapsedGameTime || 0;
+    if (now >= pager.nextPageAt) {
+        const pick = drawPage(now);
+        if (pick?.kind === DOWN) openDownPage(pick.service);
+        else if (pick) openLeakPage(pick.service);
         pager.nextPageAt += drawGapSec();
     }
 }
@@ -481,11 +660,77 @@ function replaceNode(service) {
     return true;
 }
 
+/**
+ * What repairNow() charges: the health Repair's price (Service.repair), the
+ * build price times CONFIG.survival.degradation.repairCostPercent, rounded up.
+ */
+function repairNowCost(service) {
+    const pct = CONFIG.survival.degradation?.repairCostPercent || 0.15;
+    const cost = service?.config?.cost ?? CONFIG.services[service?.type]?.cost ?? 0;
+    return Math.ceil(cost * pct);
+}
+
+/**
+ * Whether "Repair now" would do anything for this node: it is down, or a slow
+ * repair is under way with more than repairNowSec left (paying speeds it up).
+ * The page card enables its button with this.
+ */
+function canRepairNow(service) {
+    const page = service?.page;
+    if (!page || page.kind !== DOWN) return false;
+    if (page.phase === "down") return true;
+    return page.repair === "slow" && page.left > CONFIG.pager.down.repairNowSec;
+}
+
+/**
+ * Repair a down node now, at repairNowCost(): back up in repairNowSec. Returns
+ * false when there is nothing it would speed up (canRepairNow) or the money is
+ * not there (the money counter flashes, as a placement does).
+ */
+function repairNow(service) {
+    if (!canRepairNow(service)) return false;
+    const cost = repairNowCost(service);
+    if (STATE.money < cost) {
+        flashMoney();
+        return false;
+    }
+    STATE.money -= cost;
+    if (STATE.finances) {
+        STATE.finances.expenses.repairs += cost;
+        STATE.finances.expenses.byService[service.type] =
+            (STATE.finances.expenses.byService[service.type] || 0) + cost;
+    }
+    const page = service.page;
+    page.phase = "repairing";
+    page.repair = "now";
+    page.left = CONFIG.pager.down.repairNowSec;
+    return true;
+}
+
+/**
+ * Repair a down node for free: back up in repairSlowSec. Returns false when
+ * the node is not down or a repair is already under way.
+ */
+function repairSlowly(service) {
+    const page = service?.page;
+    if (!page || page.kind !== DOWN || page.phase !== "down") return false;
+    page.phase = "repairing";
+    page.repair = "slow";
+    page.left = CONFIG.pager.down.repairSlowSec;
+    return true;
+}
+
 export {
+    canGoDown,
+    canRepairNow,
     isOnCallPreview,
+    openDownPage,
     openLeakPage,
     pagerCapacityUnits,
     readOnCallSwitch,
+    repairNow,
+    repairNowCost,
+    repairSlowly,
     replaceCost,
     replaceNode,
     resetPager,

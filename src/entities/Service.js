@@ -676,7 +676,7 @@ export class Service {
       const pipelineTarget = capacity + 2;
       let freeSlots = pipelineTarget - (this.processing.length + this.queue.length + this.incomingCount);
 
-      // A node the pager has offline (crashed, or restarting) pulls nothing:
+      // A node the pager has offline (crashed, restarting, or down) pulls nothing:
       // the +2 buffer above would otherwise drag work out of a healthy queue
       // into a node that cannot run it.
       if (freeSlots > 0 && !this.page?.offline) {
@@ -1069,10 +1069,10 @@ export class Service {
 
     // The pager's per-instance hook (On Call, src/sim/pager.js): a leaking
     // node runs every instance at the leak's share, a rolling restart takes
-    // exactly one instance out, a crash or a lone restart takes the node to
-    // 0. In units of one ready instance; null (no page) leaves the line
-    // above alone, so every unpaged node, and so every campaign and sandbox
-    // node, computes exactly what it did.
+    // exactly one instance out, a crash, a lone restart or a Node down page
+    // takes the node to 0. In units of one ready instance; null (no page)
+    // leaves the line above alone, so every unpaged node, and so every
+    // campaign and sandbox node, computes exactly what it did.
     const pagedUnits = pagerCapacityUnits(this);
     if (pagedUnits !== null && pagedUnits > 0) {
       capacity = Math.max(1, Math.floor(this.config.capacity * pagedUnits));

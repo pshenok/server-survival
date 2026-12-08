@@ -1008,4 +1008,10 @@ export const UK_TRANSLATIONS = {
     "oncall_fixed": "Виправлено за {s} с.",
     "oncall_more": "Ще викликів: {n}",
     "oncall_show_node": "Показати {type} на полі",
+    "oncall_down_title": "ВИКЛИК · {type} лежить",
+    "oncall_down_body": "Вузол лежатиме, доки ви його не полагодите.",
+    "oncall_down_repairing": "{type} у ремонті. Повернеться за {s} с.",
+    "oncall_repair_now": "Полагодити зараз · ${cost}",
+    "oncall_repair_slow": "Лагодити повільно · безкоштовно · {s} с",
+    "oncall_repair_no_money": "Бракує грошей: терміновий ремонт коштує ${cost}.",
 };

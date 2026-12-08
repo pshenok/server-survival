@@ -6,8 +6,9 @@
 // CARDS. Each open page is a DOM card in #oncall-stack, the first thing in
 // the right HUD column (sticky, so it stays in view when the column scrolls):
 // at most MAX_CARDS of them, newest first, and a "+N more" line for the rest.
-// A card says what is wrong in the page's own phase (the warning, the falling
-// capacity, the crash, the restart) and carries the two fixes:
+// A card says what is wrong in the page's own phase and carries its two
+// fixes. A MEMORY LEAK card (the warning, the falling capacity, the crash,
+// the restart):
 //   Restart   free. Its label is the truth about this board: "rolling" when
 //             restartRolls() says the restart rolls (an ASG fleet of 2+ ready
 //             instances) and restartSurges() says it boots its surge instance
@@ -15,10 +16,19 @@
 //             cap and rolls without one, "{s}s offline" otherwise.
 //   Replace   at replaceCost(), the price on the button; disabled, with the
 //             reason under it, while the money is not there.
-// Both call the pager's own functions. When a page closes as fixed the card
-// stays RESULT_SEC longer with "Fixed in {s}s" and then leaves; a page dropped
-// with its node (demolished) takes its card at once. The game never pauses
-// for any of this.
+// A NODE DOWN card (phase B unit 8: down, then the repair under way):
+//   Repair now     at repairNowCost(), the price on the button; disabled,
+//                  with the reason under it, while the money is not there,
+//                  and while a repair it would not speed up is running
+//                  (canRepairNow: a slow repair with time left it speeds up).
+//   Repair slowly  free, its 60 s on the button; only while the node is down.
+// Its title names the node ("PAGE · Compute is down"), so its chip does not
+// repeat the name beside it. The card does not say whether the free repair
+// is free of failures too: that is the board's answer, read off the board.
+// Every button calls the pager's own function. When a page closes as fixed
+// the card stays RESULT_SEC longer with "Fixed in {s}s" and then leaves; a
+// page dropped with its node (demolished) takes its card at once. The game
+// never pauses for any of this.
 //
 // CHIPS. On a phone-sized screen (under 768 px wide, or 500 px tall or less,
 // the phone HUD's own rule in style.css) the stack moves to the bottom right,
@@ -53,6 +63,10 @@ import { i18n } from "../i18n.js";
 import { NODE_LABEL_KEYS } from "./node-labels.js";
 import { isPanning, panCameraToward } from "../input/handlers.js";
 import {
+    canRepairNow,
+    repairNow,
+    repairNowCost,
+    repairSlowly,
     replaceCost,
     replaceNode,
     restartNode,
@@ -87,11 +101,41 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const ICONS = {
     // A memory chip: the leak.
     leak: "M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z",
+    // A server rack: the node that is down.
+    down: "M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01",
     done: "M5 13l4 4L19 7",
     restart: "M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15",
     replace: "M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4",
+    // A bolt (now, paid) and a clock (slowly, free).
+    repairNow: "M13 10V3L4 14h7v7l9-11h-7z",
+    repairSlow: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z",
     chevron: "M19 9l-7 7-7-7",
 };
+
+// Each page kind's card: its head icon and its two buttons, in order. A
+// button's `key` names its element on the card record (rec[key], its label
+// rec[key + "Label"]) and its entry in pageCardModel(); `act` is the pager's
+// fix it calls.
+const KIND_UI = {
+    leak: {
+        icon: "leak",
+        buttons: [
+            { key: "restart", cls: "oc-restart", icon: "restart", act: restartNode },
+            { key: "replace", cls: "oc-replace", icon: "replace", act: replaceNode },
+        ],
+    },
+    down: {
+        icon: "down",
+        buttons: [
+            { key: "repairNow", cls: "oc-repair-now", icon: "repairNow", act: repairNow },
+            { key: "repairSlow", cls: "oc-repair-slow", icon: "repairSlow", act: repairSlowly },
+        ],
+    },
+};
+
+function kindUi(page) {
+    return KIND_UI[page.kind] || KIND_UI.leak;
+}
 
 // page id -> card record; service id -> ring record.
 const cards = new Map();
@@ -160,11 +204,16 @@ function setClasses(node, list) {
 // ------------------------------------------------------------------ copy
 
 /**
- * What a page's card says, in the current locale: { phase, title, type, body,
- * restart: { label, disabled }, replace: { label, disabled, reason } }.
- * Exported for tests; the card writes exactly these strings.
+ * What a page's card says, in the current locale: { kind, phase, title,
+ * type, headType, body } and one entry per button of its kind, each
+ * { label, disabled, reason } (KIND_UI): restart and replace on a leak card,
+ * repairNow and repairSlow on a Node down card. `type` is the node's short
+ * name; `headType` is what the chip shows beside the title ("" when the
+ * title already names the node). Exported for tests; the card writes exactly
+ * these strings.
  */
 function pageCardModel(page, service) {
+    if (page.kind === "down") return downCardModel(page, service);
     const type = shortName(service);
     const leak = CONFIG.pager.leak;
     let body;
@@ -209,13 +258,16 @@ function pageCardModel(page, service) {
     const cost = replaceCost(service);
     const broke = STATE.money < cost;
     return {
+        kind: "leak",
         phase: page.phase,
         title: i18n.t("oncall_leak_title"),
         type,
+        headType: type,
         body,
         restart: {
             label: restartLabel,
             disabled: restarting,
+            reason: "",
         },
         replace: {
             label: i18n.t("oncall_replace", { cost }),
@@ -225,9 +277,47 @@ function pageCardModel(page, service) {
     };
 }
 
+// A Node down card (see pageCardModel).
+function downCardModel(page, service) {
+    const type = shortName(service);
+    const down = CONFIG.pager.down;
+    const body =
+        page.phase === "repairing"
+            ? i18n.t("oncall_down_repairing", { type, s: Math.max(1, Math.ceil(page.left)) })
+            : i18n.t("oncall_down_body");
+    const cost = repairNowCost(service);
+    const useful = canRepairNow(service);
+    const broke = useful && STATE.money < cost;
+    return {
+        kind: "down",
+        phase: page.phase,
+        title: i18n.t("oncall_down_title", { type }),
+        type,
+        headType: "",
+        body,
+        repairNow: {
+            label: i18n.t("oncall_repair_now", { cost }),
+            disabled: !useful || broke,
+            reason: broke ? i18n.t("oncall_repair_no_money", { cost }) : "",
+        },
+        repairSlow: {
+            label: i18n.t("oncall_repair_slow", { s: down.repairSlowSec }),
+            disabled: page.phase !== "down",
+            reason: "",
+        },
+    };
+}
+
+// The title a page's card keeps once it is fixed.
+function pageTitle(page, service) {
+    if (page.kind === "down") return i18n.t("oncall_down_title", { type: shortName(service) });
+    return i18n.t("oncall_leak_title");
+}
+
 // ------------------------------------------------------------------ cards
 
 function createCard(page) {
+    const ui = kindUi(page);
     const root = el("div", "oc-card");
     root.dataset.pageId = String(page.id);
 
@@ -238,7 +328,7 @@ function createCard(page) {
     const type = el("span", "oc-head-type");
     head.append(
         dot,
-        icon("leak", "oc-icon oc-icon-page"),
+        icon(ui.icon, "oc-icon oc-icon-page"),
         icon("done", "oc-icon oc-icon-done"),
         title,
         type,
@@ -248,19 +338,8 @@ function createCard(page) {
     const detail = el("div", "oc-detail");
     const body = el("p", "oc-body");
     const actions = el("div", "oc-actions");
-    const restart = el("button", "oc-btn oc-restart");
-    restart.type = "button";
-    const restartLabel = el("span");
-    restart.append(icon("restart", "oc-btn-icon"), restartLabel);
-    const replace = el("button", "oc-btn oc-replace");
-    replace.type = "button";
-    const replaceLabel = el("span");
-    replace.append(icon("replace", "oc-btn-icon"), replaceLabel);
-    actions.append(restart, replace);
     const reason = el("p", "oc-reason");
     reason.hidden = true;
-    detail.append(body, actions, reason);
-    root.append(head, detail);
 
     const rec = {
         page,
@@ -269,15 +348,32 @@ function createCard(page) {
         title,
         type,
         body,
-        restart,
-        restartLabel,
-        replace,
-        replaceLabel,
         reason,
+        buttons: [],
         open: false,
         done: false,
         doneLeft: 0,
     };
+
+    // The kind's two buttons: rec.restart / rec.restartLabel and so on.
+    for (const spec of ui.buttons) {
+        const btn = el("button", `oc-btn ${spec.cls}`);
+        btn.type = "button";
+        const label = el("span");
+        btn.append(icon(spec.icon, "oc-btn-icon"), label);
+        btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const service = serviceById(rec.page.serviceId);
+            if (service) spec.act(service);
+            syncOnCallUI(0);
+        });
+        actions.append(btn);
+        rec[spec.key] = btn;
+        rec[`${spec.key}Label`] = label;
+        rec.buttons.push({ key: spec.key, el: btn, label });
+    }
+    detail.append(body, actions, reason);
+    root.append(head, detail);
 
     root.addEventListener("click", (e) => {
         if (e.target.closest?.(".oc-btn")) return;
@@ -286,18 +382,6 @@ function createCard(page) {
             rec.open = !rec.open;
         }
         panToPage(rec.page);
-        syncOnCallUI(0);
-    });
-    restart.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const service = serviceById(rec.page.serviceId);
-        if (service) restartNode(service);
-        syncOnCallUI(0);
-    });
-    replace.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const service = serviceById(rec.page.serviceId);
-        if (service) replaceNode(service);
         syncOnCallUI(0);
     });
 
@@ -314,23 +398,28 @@ function writeOpenCard(rec, service, compact) {
     const m = pageCardModel(rec.page, service);
     setClasses(rec.root, [
         "oc-card",
+        `oc-kind-${m.kind}`,
         `oc-phase-${m.phase}`,
         compact && "oc-chip",
         compact && rec.open && "oc-open",
     ]);
     setText(rec.title, m.title);
-    setText(rec.type, m.type);
+    setText(rec.type, m.headType);
     setAttr(rec.head, "title", i18n.t("oncall_show_node", { type: m.type }));
     setAttr(rec.head, "aria-expanded", String(!compact || rec.open));
     setText(rec.body, m.body);
-    setText(rec.restartLabel, m.restart.label);
-    rec.restart.disabled = m.restart.disabled;
-    setAttr(rec.restart, "title", m.restart.label);
-    setText(rec.replaceLabel, m.replace.label);
-    rec.replace.disabled = m.replace.disabled;
-    setAttr(rec.replace, "title", m.replace.reason || m.replace.label);
-    setText(rec.reason, m.replace.reason);
-    rec.reason.hidden = !m.replace.reason;
+    // A disabled button's tooltip is its reason when it has one; the reason
+    // line under the buttons shows the first one.
+    let reason = "";
+    for (const b of rec.buttons) {
+        const bm = m[b.key];
+        setText(b.label, bm.label);
+        b.el.disabled = bm.disabled;
+        setAttr(b.el, "title", bm.reason || bm.label);
+        if (!reason && bm.reason) reason = bm.reason;
+    }
+    setText(rec.reason, reason);
+    rec.reason.hidden = !reason;
 }
 
 function writeDoneCard(rec, compact) {
@@ -339,15 +428,15 @@ function writeDoneCard(rec, compact) {
     const fixSec = Math.max(1, Math.round((page.closedAt ?? STATE.elapsedGameTime) - page.openedAt));
     setClasses(rec.root, [
         "oc-card",
+        `oc-kind-${page.kind}`,
         "oc-done",
         compact && "oc-chip",
         rec.doneLeft <= LEAVE_SEC && "oc-leaving",
     ]);
-    setText(rec.title, i18n.t("oncall_leak_title"));
-    setText(rec.type, shortName(service));
+    setText(rec.title, pageTitle(page, service));
+    setText(rec.type, page.kind === "down" ? "" : shortName(service));
     setText(rec.body, i18n.t("oncall_fixed", { s: fixSec }));
-    rec.restart.disabled = true;
-    rec.replace.disabled = true;
+    for (const b of rec.buttons) b.el.disabled = true;
     rec.reason.hidden = true;
 }
 
@@ -452,7 +541,8 @@ function syncOnCallUI(dt = 1) {
     for (const rec of [...cards.values()]) {
         if (openIds.has(rec.page.id)) continue;
         if (!rec.done) {
-            const fixed = rec.page.closed === "restart" || rec.page.closed === "replace";
+            // Fixed: "restart", "replace" or "repair"; "dropped" with its node.
+            const fixed = !!rec.page.closed && rec.page.closed !== "dropped";
             if (!fixed) {
                 removeCard(rec);
                 continue;

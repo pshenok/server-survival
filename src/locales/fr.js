@@ -1025,4 +1025,10 @@ export const FR_TRANSLATIONS = {
     "oncall_fixed": "Réglé en {s} s.",
     "oncall_more": "+{n} autres alertes",
     "oncall_show_node": "Montrer {type} sur le plateau",
+    "oncall_down_title": "ALERTE · {type} est hors service",
+    "oncall_down_body": "Le nœud reste hors service tant que vous ne le réparez pas.",
+    "oncall_down_repairing": "{type} est en réparation. De retour dans {s} s.",
+    "oncall_repair_now": "Réparer maintenant · ${cost}",
+    "oncall_repair_slow": "Réparer lentement · gratuit · {s} s",
+    "oncall_repair_no_money": "Pas assez d'argent : réparer maintenant coûte ${cost}.",
 };

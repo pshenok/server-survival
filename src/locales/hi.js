@@ -1060,4 +1060,10 @@ export const HI_TRANSLATIONS = {
     "oncall_fixed": "{s}s में ठीक हुआ।",
     "oncall_more": "+{n} और पेज",
     "oncall_show_node": "बोर्ड पर {type} दिखाएँ",
+    "oncall_down_title": "पेज · {type} बंद है",
+    "oncall_down_body": "जब तक आप इसे रिपेयर नहीं करते, यह बंद रहेगा।",
+    "oncall_down_repairing": "{type} की रिपेयर चल रही है। {s}s में वापस।",
+    "oncall_repair_now": "अभी रिपेयर · ${cost}",
+    "oncall_repair_slow": "धीरे रिपेयर · मुफ़्त · {s}s",
+    "oncall_repair_no_money": "पैसे कम हैं: अभी रिपेयर में ${cost} लगेंगे।",
 };

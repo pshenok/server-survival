@@ -1025,4 +1025,10 @@ export const NE_TRANSLATIONS = {
     "oncall_fixed": "{s}s मा ठीक भयो।",
     "oncall_more": "+{n} थप पेज",
     "oncall_show_node": "बोर्डमा {type} देखाउनुहोस्",
+    "oncall_down_title": "पेज · {type} बन्द छ",
+    "oncall_down_body": "तपाईंले मर्मत नगरेसम्म यो बन्द रहन्छ।",
+    "oncall_down_repairing": "{type} मर्मत हुँदैछ। {s}s मा फर्किन्छ।",
+    "oncall_repair_now": "अहिले मर्मत · ${cost}",
+    "oncall_repair_slow": "बिस्तारै मर्मत · निःशुल्क · {s}s",
+    "oncall_repair_no_money": "पैसा पुगेन: अहिले मर्मत गर्न ${cost} लाग्छ।",
 };

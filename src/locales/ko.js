@@ -1025,4 +1025,10 @@ export const KO_TRANSLATIONS = {
     "oncall_fixed": "{s}초 만에 해결.",
     "oncall_more": "호출 {n}개 더",
     "oncall_show_node": "보드에서 {type} 보기",
+    "oncall_down_title": "호출 · {type} 다운",
+    "oncall_down_body": "수리할 때까지 다운 상태로 남습니다.",
+    "oncall_down_repairing": "{type} 수리 중. {s}초 후 복구됩니다.",
+    "oncall_repair_now": "지금 수리 · ${cost}",
+    "oncall_repair_slow": "천천히 수리 · 무료 · {s}초",
+    "oncall_repair_no_money": "돈이 부족합니다: 지금 수리 비용 ${cost}.",
 };

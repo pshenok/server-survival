@@ -22,6 +22,11 @@
 //   6. LOCALES. A locale switch re-renders the cards at once; every new
 //      string exists in all 11 locales, without emoji, and uk writes its
 //      apostrophe as U+02BC.
+// And from B8's (the Node down card):
+//   7. NODE DOWN. Its title, body and two buttons: Repair now with its price
+//      (the health Repair's), disabled with a reason without the money, and
+//      Repair slowly, free; the repairing copy, the result line, the ring,
+//      a locale switch, no emoji.
 // happy-dom does no layout: real geometry (the card top-right at 1440x900,
 // the chips clear of the toolbar, the money and the HUD tabs at 375x812) was
 // checked in headless Chromium.
@@ -38,8 +43,10 @@ import { refreshSatellites, toggleAutoscaling } from "../../src/sim/autoscaling.
 import { orbitCamera, resetCamera, toggleView } from "../../src/input/handlers.js";
 import {
     isOnCallPreview,
+    openDownPage,
     openLeakPage,
     readOnCallSwitch,
+    repairNowCost,
     replaceCost,
     setOnCallPreview,
     updatePager,
@@ -57,6 +64,7 @@ import {
 const T = globalThis.THREE;
 const DT = 0.1;
 const LEAK = CONFIG.pager.leak;
+const DOWN = CONFIG.pager.down;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const css = readFileSync(resolve(root, "style.css"), "utf8");
 const REAL = { w: window.innerWidth, h: window.innerHeight };
@@ -487,6 +495,147 @@ describe("cards: the two fixes", () => {
     });
 });
 
+// ============================================================== node down
+
+describe("the Node down card (B8)", () => {
+    it("says the node is down until repaired, with Repair now's price and Repair slowly free", () => {
+        const db = build("db", 0);
+        const page = openDownPage(db);
+        syncOnCallUI();
+        const card = cardOf(page);
+        const cost = repairNowCost(db);
+        expect(card.root.classList.contains("oc-kind-down")).toBe(true);
+        expect(card.root.classList.contains("oc-phase-down")).toBe(true);
+        expect(card.title.textContent).toBe("PAGE · SQL DB is down"); // the label plate's name
+        expect(card.body.textContent).toBe("It stays down until you repair it.");
+        expect(card.repairNowLabel.textContent).toBe(`Repair now · $${cost}`);
+        expect(card.repairSlowLabel.textContent).toBe(`Repair slowly · free · ${DOWN.repairSlowSec}s`);
+        expect(card.repairNow.disabled).toBe(false);
+        expect(card.repairSlow.disabled).toBe(false);
+        expect(card.reason.hidden).toBe(true);
+        expect(card.restart).toBeUndefined();
+        expect(card.replace).toBeUndefined();
+        // The title names the node, so the chip adds no second name.
+        viewport(375, 812);
+        syncOnCallUI(0);
+        expect(card.root.classList.contains("oc-chip")).toBe(true);
+        expect(card.type.textContent).toBe("");
+    });
+
+    it("Repair now follows the money: disabled with a reason without it", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        const cost = repairNowCost(compute);
+        STATE.money = cost - 1;
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(card.repairNow.disabled).toBe(true);
+        expect(card.reason.hidden).toBe(false);
+        expect(card.reason.textContent).toBe(`Not enough money: Repair now costs $${cost}.`);
+        expect(card.repairNow.getAttribute("title")).toBe(card.reason.textContent);
+        // Repair slowly is free, so it never waits on the money.
+        expect(card.repairSlow.disabled).toBe(false);
+        STATE.money = cost;
+        syncOnCallUI(0);
+        expect(card.repairNow.disabled).toBe(false);
+        expect(card.reason.hidden).toBe(true);
+    });
+
+    it("Repair slowly: the card says when it is back, and Repair now can still speed it up", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        const card = cardOf(page);
+        const money = STATE.money;
+        card.repairSlow.click();
+        expect(page.phase).toBe("repairing");
+        expect(STATE.money).toBe(money);
+        expect(card.root.classList.contains("oc-phase-repairing")).toBe(true);
+        expect(card.body.textContent).toBe(`Compute is being repaired. Back up in ${DOWN.repairSlowSec}s.`);
+        expect(card.repairSlow.disabled).toBe(true);
+        expect(card.repairNow.disabled).toBe(false);
+        advance(20);
+        syncOnCallUI(0);
+        expect(card.body.textContent).toBe(
+            `Compute is being repaired. Back up in ${DOWN.repairSlowSec - 20}s.`
+        );
+        // With 5 s or less to go, paying buys nothing: Repair now goes grey,
+        // with no money reason.
+        advance(DOWN.repairSlowSec - 20 - 4);
+        syncOnCallUI(0);
+        expect(card.repairNow.disabled).toBe(true);
+        expect(card.reason.hidden).toBe(true);
+    });
+
+    it("Repair now pays, and the card closes with its result 5 s later", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        advance(7);
+        syncOnCallUI();
+        const card = cardOf(page);
+        const money = STATE.money;
+        card.repairNow.click();
+        expect(STATE.money).toBe(money - repairNowCost(compute));
+        expect(page.repair).toBe("now");
+        expect(card.body.textContent).toBe(`Compute is being repaired. Back up in ${DOWN.repairNowSec}s.`);
+        expect(card.repairNow.disabled).toBe(true);
+        expect(card.repairSlow.disabled).toBe(true);
+        advance(DOWN.repairNowSec + 0.5);
+        expect(compute.page).toBeNull();
+        expect(page.closed).toBe("repair");
+        syncOnCallUI(0);
+        expect(card.root.classList.contains("oc-done")).toBe(true);
+        expect(card.title.textContent).toBe("PAGE · Compute is down");
+        expect(card.body.textContent).toBe(`Fixed in ${7 + DOWN.repairNowSec}s.`);
+        expect(card.repairNow.disabled).toBe(true);
+        expect(card.repairSlow.disabled).toBe(true);
+    });
+
+    it("rings the down node, and the ring goes with the repair", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        const [ring] = getPageRings();
+        expect(ring.mesh.parent).toBe(compute.mesh);
+        cardOf(page).repairNow.click();
+        advance(DOWN.repairNowSec + 0.5);
+        syncOnCallUI(0);
+        expect(ring.material.disposed).toBe(true);
+        expect(getPageRings()).toEqual([]);
+    });
+
+    it("sits in the stack beside a leak card, newest first", () => {
+        const leak = openLeakPage(build("compute", 0));
+        const down = openDownPage(build("alb", 12));
+        syncOnCallUI();
+        expect(cardEls().map((c) => Number(c.dataset.pageId))).toEqual([down.id, leak.id]);
+        expect(cardOf(leak).restart).toBeDefined();
+        expect(cardOf(down).repairNow).toBeDefined();
+    });
+
+    it("re-renders on a locale switch, with no emoji", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        const card = cardOf(page);
+        quietly(() => i18n.setLocale("de"));
+        const de = i18n.translations.de;
+        expect(card.title.textContent).toBe(de.oncall_down_title.replace("{type}", "Compute"));
+        expect(card.body.textContent).toBe(de.oncall_down_body);
+        expect(card.repairNowLabel.textContent).toBe(
+            de.oncall_repair_now.replace("{cost}", String(repairNowCost(compute)))
+        );
+        expect(card.repairSlowLabel.textContent).toBe(
+            de.oncall_repair_slow.replace("{s}", String(DOWN.repairSlowSec))
+        );
+        card.repairSlow.click();
+        STATE.money = 0;
+        syncOnCallUI(0);
+        expect(/\p{Extended_Pictographic}/u.test(stack().textContent)).toBe(false);
+        expect(card.root.querySelectorAll("svg").length).toBeGreaterThan(0);
+    });
+});
+
 // ================================================================== chips
 
 describe("chips under 768 px", () => {
@@ -719,7 +868,7 @@ describe("locales", () => {
     });
 
     it("every new string is in all 11 locales, with no emoji", () => {
-        expect(KEYS.length).toBeGreaterThanOrEqual(14);
+        expect(KEYS.length).toBeGreaterThanOrEqual(20); // B6's 14, B8's 6
         const codes = Object.keys(i18n.translations);
         expect(codes).toHaveLength(11);
         const offenders = [];

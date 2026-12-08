@@ -1026,4 +1026,10 @@ export const EN_TRANSLATIONS = {
     "oncall_fixed": "Fixed in {s}s.",
     "oncall_more": "+{n} more pages",
     "oncall_show_node": "Show {type} on the board",
+    "oncall_down_title": "PAGE · {type} is down",
+    "oncall_down_body": "It stays down until you repair it.",
+    "oncall_down_repairing": "{type} is being repaired. Back up in {s}s.",
+    "oncall_repair_now": "Repair now · ${cost}",
+    "oncall_repair_slow": "Repair slowly · free · {s}s",
+    "oncall_repair_no_money": "Not enough money: Repair now costs ${cost}.",
 };
