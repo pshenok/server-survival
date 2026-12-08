@@ -245,6 +245,7 @@ There is still **zero build step** — the dev tooling is optional and for contr
 
 - Run `npm install` once, then use `npm run check` to run ESLint and the full Vitest suite.
 - CI runs the same check on every PR.
+- Balance measurements play whole Survival runs headless through `tests/helpers/survival-run.mjs` (seeded, fixed time step). `SS_SWEEP=1 npm test` runs the longer sweeps, such as all 8 seeds of the idle-player baseline instead of 5.
 - The code is native ESM: `game.js` plus focused modules under `src/` (`sim/`, `core/`, `ui/`, `campaign/`, `persistence/`, `input/`).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow.
