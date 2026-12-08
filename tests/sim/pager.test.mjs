@@ -125,6 +125,19 @@
 //   - the phase C baseline, ScriptBot and ScriptIdle (the C1 table below),
 //     pinned digit for digit so each later unit of phase C rewrites it
 //
+// And from C2's (phase C unit 2: no scale-in during a restart; the "+1"
+// surge reading is in tests/sim/oncall-ui.test.mjs), at the bottom of the
+// file:
+//   - a quiet fleet does not scale in while a restart runs (with its surge
+//     instance, at the cap without one, a lone node's offline restart), and
+//     scales in a whole hold (10 s) after the restart ends; scale-out still
+//     runs mid-restart
+//   - only a restart holds it: no page (Classic), a leak's warning and
+//     failing, Node down down and repairing, and sandbox retire on the plain
+//     rule, on the same frame
+//   - the go/no-go, the B7 sweep and every pinned table re-run (the C2 table
+//     below); the C1 pin rewritten
+//
 // ---------------------------------------------------------------------------
 // GO/NO-GO, measured 2026-12-08 on the survival-run harness (real resetGame,
 // animate()'s frame order, dt 0.1, Math.random pinned per seed), the first 5
@@ -214,7 +227,8 @@
 //   - 0x1234 15:22 and 0x0f0f 24:29: a page on a fleet AT THE ASG'S CAP
 //     (5 ready), so no headroom and phase A's roll. On 0x1234 the scaler,
 //     which still counts the restarting instance as serving, retires one
-//     mid-roll (5 -> 4 at 15:14) and three instances carry 67 rps: queues
+//     mid-roll (5 -> 4 at 15:14; C2 holds scale-in off during a restart)
+//     and three instances carry 67 rps: queues
 //     fill, the breaker opens, reputation 100 -> 2 in seven seconds. On
 //     0x0f0f the fleet is already saturated at 88 rps (smoothedLoad 0.54 at
 //     the cap) when the restart takes one of five out.
@@ -348,6 +362,8 @@
 //     instances at that 50% until each one's turn, so a fleet PagerBot
 //     restarts at the warning, at no cost, is restarted degraded. 0x7777
 //     dies 10 s into it, at 4:08.7; PagerBot on that seed lives to 7:55.8.
+//     (C2: on 0x7777 what ended it was the scaler retiring an instance
+//     mid-roll; held off, that run lives to 6:35.8. See the C2 table.)
 // PagerBot with no runbook on the same seeds ends at 5:28.3, 7:33.0, 8:53.9,
 // 4:04.9 and 7:55.8 (median 7:33.0, B10): buying the runbook shortens 3 of
 // the 5 runs here and lengthens none by more than 3 s.
@@ -397,11 +413,14 @@
 //   seed    ScriptBot  what ended it                            ScriptIdle
 //   0x5eed  9:58.6     Node down on the WAF at 9:55.8             9:02.5
 //   0x1234  8:35.2     TRAFFIC_BURST from 8:30.0                  5:34.9
+//     C2:   8:03.8     Node down on a Compute at 7:52.7 (free repair, its
+//                      sibling up), then TRAFFIC_BURST from 8:00.0
 //   0xabcd  9:03.1     Node down on the WAF at 8:58.7             5:06.3
 //   0x0f0f  6:27.7     Node down on the WAF at 6:23.7            11:37.2
 //   0x7777  6:15.5     TRAFFIC_BURST from 6:00.0, one Compute     7:06.2
 //                      out since 5:15.6 on the free repair
 //   median  8:35.2     reached 20:00: 0/5                         7:06.2
+//     C2:   8:03.8     reached 20:00: 0/5                         7:06.2
 //
 // Beside it (SS_SWEEP=1; same conditions, PagerBot, which never builds):
 //   floor, the on-call board (the B10 row)    5:28.3 7:33.0  8:53.9 4:04.9 7:55.8  median 7:33.0, 0/5
@@ -452,6 +471,85 @@
 // measured: the whole SS_SWEEP=1 output of this file, the redundant-board
 // rows of B10 and B11 and the failover_proven replay included, is the same
 // digit for digit before and after it.
+// ---------------------------------------------------------------------------
+// C2, NO SCALE-IN DURING A RESTART, measured 2026-12-08 (same harness, board,
+// seeds and CONFIG numbers as every table above; nothing tuned). The scaler
+// (src/sim/autoscaling.js) now holds scale-in off while a node's page is
+// restarting: a quiet reading feeds no scale-in streak then, so the first
+// retire after a restart waits a whole 10 s hold. Scale-out runs as before.
+// Until now it read the instance out for its restart as serving and could
+// retire one mid-roll. The "+1" surge reading changes no sim state.
+//
+// HOW TO READ THE CHANGES. A run is the same frame for frame until the first
+// restart in which the old scaler scaled in (or retired an instance in the
+// seconds after one); from there every draw differs, since the failure
+// rolls and the pager's slots share Math.random. That point, on the runs
+// that moved: B7 0x5eed 6:59.4, 0x7777 6:58.7, 0x1234 9:13.4, 0xabcd 13:43.4;
+// leak only with bursts 0x5eed 6:58.2; ScriptBot 0x1234 3:12.7 (traced
+// headless, .investigations/2026-12-08-on-call-phase-c/U14/trace-*.txt). A
+// run that kept every digit never met one.
+//
+// GO/NO-GO, the 15:00 cap (the gate; leak only, random events off):
+//   IdleBot unchanged: 4:08.4 4:08.3 4:09.1 5:11.5 4:09.8, median 4:09.1.
+//   PagerBot: 5/5 reach 15:00, as before. Per 10 after 10:00: 8.0 10.0 8.0
+//   8.0 10.0, median 8.0, unchanged. Min reputation unchanged but on 0x5eed,
+//   97.3 -> 95.0 (it diverges at 6:59.4). DIRECTION predicted exactly this
+//   ("IdleBot identical; PagerBot 5/5"); no per-10 figure moved.
+//
+// B7, the 25:00 sweep (SS_SWEEP=1; leak only, random events off, PagerBot):
+//   seed    before C2  after C2   what ends it after C2
+//   0x5eed  survived   23:22.6    Restart at the cap at 23:21.1, Full-Text Flood since 23:03, 86 rps
+//   0x1234  15:22.1    22:06.0    Restart at the cap at 22:03.1, Full-Text Flood since 21:57, 83 rps
+//   0xabcd  18:40.2    24:17.4    Restart at the cap at 23:58.1, Full-Text Flood from 24:12, 88 rps
+//   0x0f0f  24:29.5    24:29.5    unchanged digit for digit (the old cause: saturated at the cap)
+//   0x7777  survived   21:00.5    Restart at the cap at 20:48.1, Full-Text Flood from 20:47, 80 rps
+//   median  24:29.5    23:22.6    per 10 after 10:00: median 8.7 -> 9.0 (8.3-9.1)
+// "Restart at the cap" is B7's remaining cause: five ready instances, no
+// headroom to boot a surge instance, so one of five is out at a time while a
+// traffic shift lifts the load, the queue fills and the breaker opens. After
+// C2 it is the only thing that ends a B7 run; no run ends on a scale-in
+// mid-roll any more (0x1234's 15:22 was one, 5 -> 4 at 15:14).
+//
+// AGAINST DIRECTION.md's prediction ("at least 24:29.5; 0x1234 past 15:22";
+// 0xabcd and 0x0f0f keep their causes): 0x1234 is past 15:22 (22:06.0) and
+// 0x0f0f keeps its cause, but the median is LOWER, 23:22.6, and 0xabcd's
+// cause changed. The prediction assumed the other seeds keep their draws.
+// They do not: 0x5eed and 0x7777 diverge at about 7:00, and on the new draws
+// both meet a restart at the cap inside a Full-Text Flood before 25:00, the
+// cause that already ended 0x0f0f. That is a finding about the cap (a
+// five-instance fleet at 80-88 rps has no room to restart one instance into
+// a traffic shift), not about the hold; nothing was tuned.
+//
+// The other tables (SS_SWEEP=1 shows them all; the gate pins B10, B11 and C1):
+//   - B8 (both kinds, events off), the B10 gate table (IdleBot and PagerBot),
+//     B10's bursts-only, both-kinds-events-off and + ALB + Compute rows, the
+//     schedule's ask (B11), the C1 floor and ceiling, ScriptIdle in the
+//     gate, the pager-off controls and IdleBot everywhere: unchanged, digit
+//     for digit.
+//   - Leak only with the bursts (B10's sweep row; the go/no-go's events-on
+//     row at 25:00): 0x5eed survived 20:00 (20:32.5 at 25:00) -> 10:44.7, a
+//     3x TRAFFIC_BURST from 10:30.0 (164 rps) on a fleet of three plus its
+//     surge mid-roll. Median 10:03.4 unchanged; 20:00 reached 1/5 -> 0/5.
+//   - B11, RunbookPagerBot as shipped (gate) and RunbookTrustingBot:
+//     0x7777 4:08.7 -> 6:35.8. The runbook's restart at 3:58.5 rolls with its
+//     surge to 4:13.6 and the run goes on, to Node down on the ALB at 6:32.0
+//     (a Repair now in its window). Before C2 the scaler retired one of the
+//     two instances 0.5 s into that restart (3:59.0, a quiet streak built
+//     during the leak), and one leaked instance carried a Full-Text Flood
+//     while the surge booted: that was B11's "the runbook's own restart ends
+//     it" on this seed. Decisions 6 in 642 s alive -> 7 in 790 s; median per 10
+//     8.0, unchanged; still no run lives through its window.
+//   - C1, ScriptBot (gate, pinned): 0x1234 8:35.2 -> 8:03.8, Node down on its
+//     original Compute at 7:52.7 with the sibling up (the free repair), then
+//     a 3x burst from 8:00.0 on the one Compute left: 0x7777's cause in the
+//     C1 table. Median 8:35.2 -> 8:03.8, 0/5 at 20:00. The builds land at the
+//     same times; 0x5eed and 0x7777 end at the same second with $4 and $6
+//     less (a held fleet keeps its instances, and their upkeep, through a
+//     restart).
+//   - C1's SS_SWEEP rows: ScriptBot with no Node down (bursts on) 0x1234
+//     10:08.4 -> survived 20:00, median 12:03.5 -> 12:36.0, 20:00 reached
+//     1/5 -> 2/5; ScriptBot with the bursts off and ScriptIdle with the
+//     bursts off: the same ends, end money $6-17 lower on four runs.
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from "vitest";
@@ -1052,8 +1150,10 @@ describe("Restart", () => {
     for (let i = 0; i < 100; i++) updateAutoscaling(compute, DT);
     expect(compute.instances + compute.warming.length).toBe(max);
 
-    // A fleet of 2 with its surge up, and nothing to do: the scaler retires
-    // its own instances down to minInstances, and never the surge or below.
+    // A fleet of 2 with its surge up, and nothing to do. Since C2 the
+    // scaler retires nothing at all while the restart runs (scale-in
+    // protection, the C2 tests below), so neither its own instances nor
+    // the surge: 60 s of a quiet reading leave the fleet as it was.
     survivalWorld();
     const c2 = STATE.services.find((s) => s.type === "compute");
     forceFleet(c2, 2);
@@ -1064,9 +1164,15 @@ describe("Restart", () => {
       c2.smoothedLoad = 0;
       updateAutoscaling(c2, DT);
     }
-    expect(c2.instances).toBe(CONFIG.autoscaling.minInstances);
+    expect(c2.instances).toBe(2);
+    expect(instanceCount(c2)).toBe(3);
+    // A fleet down to one instance and its surge anyway (the scaler no
+    // longer gets it there mid-roll; a hand-edited save can): the roll goes
+    // on, the surge carrying it.
+    c2.instances = CONFIG.autoscaling.minInstances;
+    c2.asgCooldown = Infinity; // held still, as forceFleet holds a fleet
+    refreshSatellites(c2);
     expect(instanceCount(c2)).toBe(CONFIG.autoscaling.minInstances + 1);
-    // One instance and its surge: the roll goes on, the surge carrying it.
     runFor(CONFIG.autoscaling.warmupSec + 0.5);
     expect(page.surgeLeft).toBe(0);
     expect(page.offline).toBe(false);
@@ -3537,7 +3643,9 @@ describe("C1: ScriptBot's build script", () => {
 // The phase C baseline: ScriptBot and ScriptIdle under B10's conditions, on
 // TODAY's rules (the C1 table at the top). Recorded, not a target: the gate
 // pins it digit for digit so that each later unit of phase C rewrites it.
-const C1_SCRIPT_ENDS = ["9:58.6", "8:35.2", "9:03.1", "6:27.7", "6:15.5"];
+// C2 (no scale-in during a restart) moved 0x1234 from 8:35.2 to 8:03.8 (the
+// C2 table at the top); the other four and ScriptIdle are unchanged.
+const C1_SCRIPT_ENDS = ["9:58.6", "8:03.8", "9:03.1", "6:27.7", "6:15.5"];
 const C1_IDLE_ENDS = ["9:02.5", "5:34.9", "5:06.3", "11:37.2", "7:06.2"];
 const C1_BUILDS = [
   "0:00.1 0:00.1 0:00.1 3:00.1 3:00.1 3:02.0",
@@ -3614,4 +3722,152 @@ describe("C1: the phase C baseline, ScriptBot and ScriptIdle on today's rules (B
     sweep("C1 ScriptBot, no Node down (mix down 0), TRAFFIC_BURST on", { bot: ScriptBot, mix: { down: 0 } });
     sweep("C1 ScriptIdle, random events off", { bot: ScriptIdle, events: false });
   }, B10_TIMEOUT_MS);
+});
+
+// ============================== C2: no scale-in while a restart runs
+
+// The scaler alone, by hand: `frames` calls of updateAutoscaling on a quiet
+// reading (smoothedLoad 0, survival's signal; with no traffic totalLoad,
+// campaign's and sandbox's, is 0 too), and the call on which it first
+// retired an instance, or null.
+function firstRetire(service, frames) {
+  const start = service.instances;
+  for (let i = 1; i <= frames; i++) {
+    service.smoothedLoad = 0;
+    updateAutoscaling(service, DT);
+    if (service.instances < start) return i;
+  }
+  return null;
+}
+
+// The first call on which a hold of `sec` is met, adding DT a call as the
+// scaler's streak does (floating point included).
+function holdFrames(sec) {
+  let acc = 0;
+  let k = 0;
+  while (acc < sec) {
+    acc += DT;
+    k++;
+  }
+  return k;
+}
+
+describe("C2: no scale-in while a restart runs", () => {
+  it("a quiet fleet does not scale in while it restarts, and does a fresh hold after the restart ends", () => {
+    // No traffic, so the fleet reads quiet the whole time: before C2 the
+    // scaler retired one of the three 10 s into the restart (it reads the
+    // instance that is out as serving), and again after its cooldown.
+    const { compute } = survivalWorld({ rps: 0 });
+    const sustain = CONFIG.autoscaling.survivalScaleInSustainSec;
+    forceFleet(compute, 3);
+    compute.asgCooldown = 0; // the scaler free to act
+    const page = openLeakPage(compute);
+    expect(restartSurges(compute)).toBe(true);
+    expect(restartNode(compute)).toBe(true);
+    const sizes = new Set();
+    let closedAt = null;
+    for (let i = 0; i < 600 && closedAt === null; i++) {
+      tick();
+      sizes.add(compute.instances + compute.warming.length);
+      if (!compute.page) closedAt = STATE.elapsedGameTime;
+    }
+    expect(page.closed).toBe("restart");
+    // The surge's warmup and three 6 s turns: twice the scale-in hold.
+    expect(closedAt).toBeGreaterThan(2 * sustain);
+    expect([...sizes]).toEqual([3]);
+    // After it: a quiet reading during the restart fed no streak, so the
+    // first retire waits a whole hold from the close, then the fleet goes
+    // on down to minInstances as before.
+    let retiredAt = null;
+    for (let i = 0; i < 600 && retiredAt === null; i++) {
+      tick();
+      if (compute.instances < 3) retiredAt = STATE.elapsedGameTime;
+    }
+    expect(retiredAt).not.toBeNull();
+    expect(retiredAt - closedAt).toBeGreaterThanOrEqual(sustain - 1e-6);
+    expect(retiredAt - closedAt).toBeLessThanOrEqual(sustain + 3 * DT);
+    runFor(60);
+    expect(compute.instances).toBe(CONFIG.autoscaling.minInstances);
+  }, SHORT_TIMEOUT_MS);
+
+  it("holds through a roll at the cap (no surge) and a lone node's offline restart; scale-out still runs", () => {
+    // At the cap: the B7 case (0x1234 at 15:22), a quiet reading mid-roll.
+    let { compute } = survivalWorld({ rps: 0 });
+    const max = CONFIG.autoscaling.maxInstances;
+    forceFleet(compute, max);
+    compute.asgCooldown = 0;
+    openLeakPage(compute);
+    expect(restartSurges(compute)).toBe(false);
+    expect(restartNode(compute)).toBe(true);
+    expect(firstRetire(compute, 300)).toBeNull();
+    expect(compute.instances).toBe(max);
+
+    // A fleet of one with a boot warming restarts as a lone node (offline):
+    // scale-in would cancel the boot; it is held too.
+    ({ compute } = survivalWorld({ rps: 0 }));
+    forceFleet(compute, 1);
+    compute.warming.push({ remaining: Infinity });
+    compute.asgCooldown = 0;
+    const lone = openLeakPage(compute);
+    expect(restartNode(compute)).toBe(true);
+    expect(lone.rolling).toBe(false);
+    for (let i = 0; i < 300; i++) {
+      compute.smoothedLoad = 0;
+      updateAutoscaling(compute, DT);
+    }
+    expect(compute.warming).toHaveLength(1);
+
+    // Scale-OUT is not held: far over the target mid-restart, it boots.
+    ({ compute } = survivalWorld({ rps: 0 }));
+    forceFleet(compute, 2);
+    compute.asgCooldown = 0;
+    openLeakPage(compute);
+    expect(restartNode(compute)).toBe(true);
+    compute.smoothedLoad = 1;
+    for (let i = 0; i < 20; i++) updateAutoscaling(compute, DT);
+    expect(compute.warming).toHaveLength(1);
+  });
+
+  it("only a restart holds it: no page (Classic), a leak's warning and failing, and Node down retire on the plain rule", () => {
+    const sustain = CONFIG.autoscaling.survivalScaleInSustainSec;
+    const due = holdFrames(sustain);
+    const fleet = () => {
+      const { compute } = survivalWorld({ rps: 0 });
+      forceFleet(compute, 3);
+      compute.asgCooldown = 0;
+      return compute;
+    };
+    // No page: what every fleet outside an On Call run has.
+    let compute = fleet();
+    expect(firstRetire(compute, 300)).toBe(due);
+    // A leak in its warning, and in its failing phase.
+    compute = fleet();
+    openLeakPage(compute);
+    expect(firstRetire(compute, 300)).toBe(due);
+    compute = fleet();
+    const leak = openLeakPage(compute);
+    for (let i = 0; i < Math.round((LEAK.warningSec + 1) / DT); i++) {
+      STATE.elapsedGameTime += DT;
+      updatePager(DT);
+    }
+    expect(leak.phase).toBe("failing");
+    expect(firstRetire(compute, 300)).toBe(due);
+    // Node down, down and repairing.
+    compute = fleet();
+    openDownPage(compute);
+    expect(firstRetire(compute, 300)).toBe(due);
+    compute = fleet();
+    openDownPage(compute);
+    expect(repairSlowly(compute)).toBe(true);
+    expect(firstRetire(compute, 300)).toBe(due);
+
+    // Sandbox (campaign's rules too): no pager at all, the plain rule on
+    // totalLoad and sustainSec.
+    resetWorld({ money: 1e9, gameMode: "sandbox" });
+    compute = place("compute");
+    forceFleet(compute, 3);
+    compute.asgCooldown = 0;
+    expect(compute.page ?? null).toBeNull();
+    expect(firstRetire(compute, 300)).toBe(holdFrames(CONFIG.autoscaling.sustainSec));
+  });
 });

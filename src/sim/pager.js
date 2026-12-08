@@ -54,11 +54,17 @@
 //                 Restart was pressed, and totalLoad's denominator (the
 //                 ASG's `instances`) stays the count of instances actually
 //                 serving. The surge instance is not the scaler's: it lives
-//                 on the page, the scaler keeps scaling its own instances
-//                 (up to its cap, which the surge does not take a place in)
-//                 while it is up, and an ASG switched off mid-restart takes
-//                 it away (the restart goes on as a lone node's). See
-//                 sim/autoscaling.js's header for what counts it.
+//                 on the page, the scaler keeps scaling OUT its own
+//                 instances (up to its cap, which the surge does not take a
+//                 place in) while it is up, and an ASG switched off
+//                 mid-restart takes it away (the restart goes on as a lone
+//                 node's). The readings show it as "+1" beside the fleet
+//                 ("AUTO 5/5 +1"). See sim/autoscaling.js's header for what
+//                 counts it.
+//                 NO SCALE-IN while any restart runs (phase C unit 2,
+//                 sim/autoscaling.js): scale-in protection during a
+//                 deployment, so the scaler never retires an instance
+//                 mid-roll.
 //                 NO HEADROOM: a fleet already at the ASG's maxInstances
 //                 (ready + warming) has no room to boot a surge instance,
 //                 so it rolls without one (phase A's roll, unchanged): one
@@ -68,8 +74,10 @@
 //                 would run its survivor at 150%: phase A's finding, in the
 //                 tests/sim/pager.test.mjs header), and the restarting
 //                 instance still counts in totalLoad's denominator, so the
-//                 scaler reads the fleet as quieter than it is and may
-//                 retire an instance mid-roll. The card's Restart label
+//                 scaler reads the fleet as quieter than it is (before
+//                 phase C unit 2 it could retire an instance mid-roll on
+//                 that reading; now scale-in waits for the restart to
+//                 end). The card's Restart label
 //                 says which one the player is about to get
 //                 (restartSurges()).
 //                 On a lone node the whole node is offline for 6 s:
@@ -580,9 +588,10 @@ function advanceRestart(page, service, dt) {
         page.surgeLeft = 0;
         refreshSatellites(service);
     }
-    // A fleet that shrank to one instance mid-roll, with no surge instance
-    // to stand in, has nothing left to carry the traffic: the restart takes
-    // the node out.
+    // A fleet that shrank to one instance mid-roll (its ASG switched off;
+    // the scaler no longer scales in during a restart), with no surge
+    // instance to stand in, has nothing left to carry the traffic: the
+    // restart takes the node out.
     if (page.rolling) page.offline = (service.instances || 1) + (page.surge ? 1 : 0) < 2;
     page.left -= dt;
     if (page.left > 0) return;

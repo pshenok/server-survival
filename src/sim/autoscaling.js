@@ -45,6 +45,28 @@
 // warmingCount). A node with no page, which is every node outside an On
 // Call run, has none, so these lines are unchanged there.
 //
+// The readings print the surge instance BESIDE the fleet, never inside it
+// (On Call phase C unit 2, fleetReading()): the AUTO label and the tooltip
+// read "5/5 +1" and the metrics panel's badge "×5+1" for a fleet of five
+// with its surge instance up, not "6/5", which read as the cap broken. The
+// sim keeps max + 1 (counting the surge in the cap ended runs: B7's table in
+// tests/sim/pager.test.mjs). No page, no "+1": every reading outside an On
+// Call run is the plain count it was.
+//
+// NO SCALE-IN DURING A RESTART (On Call phase C unit 2): while a node's page
+// is restarting it (service.page?.phase "restarting": a fleet's rolling
+// restart, with its surge instance or without one at the cap, or a lone or
+// crashed node's offline restart) the scaler does not scale in. A quiet
+// reading feeds no scale-in streak while it lasts, so the first retire after
+// the restart needs a fresh hold under the threshold. Scale-out runs as
+// before. Why: the instance out for its restart still counts in totalLoad's
+// denominator, so mid-roll the fleet reads quieter than it is, and at the
+// cap (no surge to stand in) the scaler retired an instance mid-roll and
+// ended a run (0x1234 at 15:22, B7). The real-world equivalent is scale-in
+// protection during a deployment. A node with no page, which is every node
+// outside an On Call run, never meets it: Classic, campaign and sandbox
+// scale exactly as before.
+//
 // State lives on the Service instance (initAutoscaling seeds it for every
 // service, so capacity/upkeep math is uniform):
 //   asgEnabled  bool     — ASG mode on (Compute only)
@@ -249,6 +271,25 @@ function warmingCount(service) {
     return (service.warming ? service.warming.length : 0) + surgeWarming(service);
 }
 
+/**
+ * A fleet's size as the readings print it (see the header): `count`, the
+ * scaler's own instances (ready + warming, what its cap is on), and `surge`,
+ * 1 while a restart's surge instance exists (warming or ready), else 0. The
+ * AUTO label and tooltip print "count/max", then " +1" with a surge; the
+ * metrics badge "×count", then "+1". Digits and a sign only: no locale
+ * string.
+ */
+function fleetReading(service) {
+    return { count: scalerCount(service), surge: surgeCount(service) };
+}
+
+// Whether the scaler holds off scaling in: a restart is under way on the
+// node (see the header). Plain data on the page, read without importing the
+// pager; a node with no page is never held.
+function scaleInHeld(service) {
+    return service.page?.phase === "restarting";
+}
+
 // Toggle from the UI. Turning ASG OFF collapses the fleet back to a single
 // instance immediately (any warming boot is cancelled) — the player gets an
 // instant, legible result and stops paying for the fleet the same frame.
@@ -307,6 +348,7 @@ function updateAutoscaling(service, dt) {
         service.asgAbove += dt;
         service.asgBelow = 0;
     } else if (
+        !scaleInHeld(service) &&
         util < scaleInUtil &&
         queuePressure < pressureThreshold / 2 &&
         (!rules.guardRetire || utilAfterScaleIn(service, util) < scaleInUtil)
@@ -320,7 +362,9 @@ function updateAutoscaling(service, dt) {
         service.asgBelow += dt;
         service.asgAbove = 0;
     } else {
-        // Inside the hysteresis band — neither streak survives.
+        // Inside the hysteresis band — neither streak survives. So does a
+        // quiet reading while a restart holds scale-in off (scaleInHeld,
+        // see the header): asgBelow stays 0, so nothing retires.
         service.asgAbove = 0;
         service.asgBelow = 0;
     }
@@ -435,6 +479,7 @@ function disposeSatellites(service) {
 export {
     canAutoscale,
     disposeSatellites,
+    fleetReading,
     initAutoscaling,
     instanceCount,
     refreshSatellites,
