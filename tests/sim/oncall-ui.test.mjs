@@ -94,7 +94,10 @@
 //      node, "Next time: a second {type} makes this free." for 6 s (also on
 //      a folded chip and on a result line inside the 6 s), once, never in
 //      the warning, never with a healthy sibling, never on a card that met
-//      its page already pulled. A leak card and Classic show none of it.
+//      its page already pulled. The head's tooltip is the full title. Every
+//      locale's warning title says the node is failing right after its name
+//      where the one-line head can cut it (review F01: de read "Firewall
+//      besteht die Healt…"). A leak card and Classic show none of it.
 // happy-dom does no layout: real geometry (the card top-right at 1440x900,
 // the chips clear of the toolbar, the money and the HUD tabs at 375x812) was
 // checked in headless Chromium.
@@ -1123,6 +1126,30 @@ describe("the blast radius on the Node down card (C8)", () => {
         expect(css).toMatch(/\.oc-chip:not\(\.oc-open\):not\(\.oc-done\) \.oc-detail\s*\{\s*display:\s*none;/);
     });
 
+    it("the head's tooltip is the full title, in every phase and on the result line", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(card.head.getAttribute("title")).toBe("PAGE · Compute is failing health checks");
+        expect(card.head.getAttribute("title")).toBe(card.title.textContent);
+        // The rest of the card says what a tap on it does.
+        expect(card.root.getAttribute("title")).toBe("Show Compute on the board");
+        pull(page);
+        syncOnCallUI(0);
+        expect(card.head.getAttribute("title")).toBe("PAGE · Compute is down");
+        card.repairNow.click();
+        advance(DOWN.repairNowSec + 0.5);
+        syncOnCallUI(0);
+        expect(card.done).toBe(true);
+        expect(card.head.getAttribute("title")).toBe(card.title.textContent);
+        expect(card.root.hasAttribute("title")).toBe(false); // a result line does not pan
+        // A leak card's too, and in another locale.
+        const leak = openLeakPage(build("compute", 12));
+        quietly(() => i18n.setLocale("de"));
+        expect(cardOf(leak).head.getAttribute("title")).toBe(i18n.translations.de.oncall_leak_title);
+    });
+
     it("a leak card has neither line", () => {
         const page = openLeakPage(build("compute", 0));
         syncOnCallUI();
@@ -1146,6 +1173,36 @@ describe("the blast radius on the Node down card (C8)", () => {
         expect(stack().hidden).toBe(true);
         expect(getOnCallCards()).toEqual([]);
         expect(document.querySelector(".oc-count, .oc-next")).toBeNull();
+    });
+
+    it("the warning title says the node is failing right after its name, where the one-line head can cut it (F01)", () => {
+        // What the head shows was measured in headless Chromium for every
+        // type that can go down, at 1440x900 and 375x812 (U20): in these
+        // locales the head cuts the title, so the failure word comes right
+        // after the node's name. de read "PAGE · Firewall besteht die
+        // Healt…" ("passes the health…") before; pt-BR "está f…", and ru, uk
+        // and it lost the end of "не проходит" or "non supera".
+        const RIGHT_AFTER = {
+            en: "is failing",
+            de: "scheitert",
+            fr: "échoue",
+            it: "fallisce",
+            "pt-BR": "falha",
+            ru: ": сбой",
+            uk: ": збій",
+        };
+        for (const [code, word] of Object.entries(RIGHT_AFTER)) {
+            const title = i18n.translations[code].oncall_down_warning_title;
+            const after = title.slice(title.indexOf("{type}") + "{type}".length).replace(/^ /, "");
+            expect(after.startsWith(word), `${code}: "${title}"`).toBe(true);
+        }
+        // zh, ko, hi and nep end on the failure word, and their titles fit
+        // whole at both sizes (measured), so nothing of it is ever cut.
+        const WHOLE = { zh: "失败", ko: "실패", hi: "फेल", ne: "असफल" };
+        for (const [code, word] of Object.entries(WHOLE)) {
+            expect(i18n.translations[code].oncall_down_warning_title, code).toContain(word);
+        }
+        expect(Object.keys({ ...RIGHT_AFTER, ...WHOLE }).sort()).toEqual(Object.keys(i18n.translations).sort());
     });
 
     it("its two strings are in every locale, with their placeholders and no emoji; a locale switch re-renders them", () => {

@@ -49,7 +49,13 @@
 // "Next time: a second Compute makes this free." shows for NEXT_TIME_SEC (6
 // real seconds, like the result line), also on a folded phone chip, and on
 // the result line if the page closes inside them; a card that first meets
-// its page already pulled (a loaded save) never shows it.
+// its page already pulled (a loaded save) never shows it. Every card head's
+// tooltip (title attribute) is its full title, which the one-line head may
+// cut; the rest of the card's tooltip says a tap shows the node. In every
+// locale whose warning title the head can cut, the failure word comes right
+// after the node's name ("PAGE · Firewall scheitert an Health Checks", not
+// "besteht die Health Checks nicht", which a cut left reading "passes the
+// health…"; review F01, measured headless at 1440x900 and 375x812).
 // Every button calls the pager's own function. When a page closes as fixed
 // the card stays RESULT_SEC longer with "Fixed in {s}s" and then leaves; a
 // page dropped with its node (demolished) takes its card at once. The game
@@ -618,7 +624,10 @@ function writeOpenCard(rec, service, compact) {
     rec.late.hidden = !m.late;
     rec.wasLate = !!m.late;
     rec.wasPulled = !!m.pulled;
-    setAttr(rec.head, "title", i18n.t("oncall_show_node", { type: m.type }));
+    // The head's tooltip is its full title, which the one-line head may cut;
+    // the rest of the card's says what a tap on it does.
+    setAttr(rec.head, "title", m.title);
+    setAttr(rec.root, "title", i18n.t("oncall_show_node", { type: m.type }));
     setAttr(rec.head, "aria-expanded", String(!compact || rec.open));
     setText(rec.body, m.body);
     setText(rec.held, m.held);
@@ -656,7 +665,11 @@ function writeDoneCard(rec, compact) {
         rec.doneLeft <= LEAVE_SEC && "oc-leaving",
         nextOn && "oc-next-on",
     ]);
-    setText(rec.title, pageTitle(page, service, rec.wasLate, rec.wasPulled));
+    const title = pageTitle(page, service, rec.wasLate, rec.wasPulled);
+    setText(rec.title, title);
+    setAttr(rec.head, "title", title);
+    // A result line does not pan (the root's click handler), so no tap hint.
+    if (rec.root.hasAttribute("title")) rec.root.removeAttribute("title");
     setText(rec.type, page.kind === "down" ? "" : shortName(service));
     rec.late.hidden = true;
     rec.held.hidden = true;

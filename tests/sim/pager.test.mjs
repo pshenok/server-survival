@@ -229,8 +229,8 @@
 //
 // C8 (phase C unit 8: the blast radius on the Node down card, decision 3)
 // changes no sim code and re-runs no table: the card's count ("Healthy
-// Compute: 1 of 2") and its "Next time" line are pinned in
-// tests/sim/oncall-ui.test.mjs. The count reads the board the
+// Compute: 1 of 2"), its "Next time" line and the reworded warning titles
+// are pinned in tests/sim/oncall-ui.test.mjs. The count reads the board the
 // way hasRedundantSibling (tests/helpers/survival-run.mjs) does, and those
 // tests check that the two agree.
 //

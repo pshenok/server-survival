@@ -1028,7 +1028,7 @@ export const DE_TRANSLATIONS = {
     "oncall_down_title": "PAGE · {type} ist ausgefallen",
     "oncall_down_body": "Der Knoten bleibt ausgefallen, bis du ihn reparierst.",
     "oncall_down_repairing": "{type} wird repariert. Wieder da in {s}s.",
-    "oncall_down_warning_title": "PAGE · {type} besteht die Health Checks nicht",
+    "oncall_down_warning_title": "PAGE · {type} scheitert an Health Checks",
     "oncall_down_warning_body": "Health Checks fehlgeschlagen: {n} von {total}. Wird in {s}s aus der Rotation genommen.",
     "oncall_down_in_place": "{type} wird im laufenden Betrieb repariert. Fertig in {s}s.",
     "oncall_down_healthy": "{type} gesund: {n} von {m}",

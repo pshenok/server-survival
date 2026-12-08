@@ -1028,7 +1028,7 @@ export const IT_TRANSLATIONS = {
     "oncall_down_title": "AVVISO · {type} è giù",
     "oncall_down_body": "Resta giù finché non lo ripari.",
     "oncall_down_repairing": "{type} in riparazione. Di nuovo su tra {s}s.",
-    "oncall_down_warning_title": "AVVISO · {type} non supera gli health check",
+    "oncall_down_warning_title": "AVVISO · {type} fallisce gli health check",
     "oncall_down_warning_body": "Health check falliti: {n} su {total}. Fuori dalla rotazione tra {s}s.",
     "oncall_down_in_place": "{type} in riparazione senza uscire dalla rotazione. Fatto tra {s}s.",
     "oncall_down_healthy": "{type} in salute: {n} su {m}",
