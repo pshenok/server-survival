@@ -1029,4 +1029,6 @@ export const UK_TRANSLATIONS = {
     "oncall_fixed_runbook": "Виправлено ранбуком за {s} с.",
     // On Call's own TRAFFIC_BURST warning (phase C unit 6): 2x, no emoji.
     "oncall_burst_warning": "СПЛЕСК ТРАФІКУ: ×{x} запитів на {s} с",
+    // Its heads-up, 30 s before, for a player with a Monitoring node only.
+    "oncall_burst_heads_up": "Моніторинг: СПЛЕСК ТРАФІКУ через {t} с (×{x} запитів на {s} с)",
 };

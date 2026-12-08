@@ -1046,4 +1046,6 @@ export const NE_TRANSLATIONS = {
     "oncall_fixed_runbook": "रनबुकले {s}s मा ठीक गर्‍यो।",
     // On Call's own TRAFFIC_BURST warning (phase C unit 6): 2x, no emoji.
     "oncall_burst_warning": "ट्राफिक बर्स्ट: {s}s को लागि {x}x अनुरोधहरू",
+    // Its heads-up, 30 s before, for a player with a Monitoring node only.
+    "oncall_burst_heads_up": "Monitoring: {t}s मा ट्राफिक बर्स्ट ({s}s को लागि {x}x अनुरोधहरू)",
 };

@@ -1046,4 +1046,6 @@ export const ZH_TRANSLATIONS = {
     "oncall_fixed_runbook": "运行手册用时 {s} 秒修复。",
     // On Call's own TRAFFIC_BURST warning (phase C unit 6): 2x, no emoji.
     "oncall_burst_warning": "流量爆发：{x}倍请求，持续 {s} 秒",
+    // Its heads-up, 30 s before, for a player with a Monitoring node only.
+    "oncall_burst_heads_up": "Monitoring：{t} 秒后流量爆发（{x}倍请求，持续 {s} 秒）",
 };

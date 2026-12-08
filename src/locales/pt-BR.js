@@ -1046,4 +1046,6 @@ export const PT_BR_TRANSLATIONS = {
     "oncall_fixed_runbook": "Resolvido pelo runbook em {s}s.",
     // On Call's own TRAFFIC_BURST warning (phase C unit 6): 2x, no emoji.
     "oncall_burst_warning": "Rajada de tráfego: {x}x solicitações por {s}s",
+    // Its heads-up, 30 s before, for a player with a Monitoring node only.
+    "oncall_burst_heads_up": "Monitoring: rajada de tráfego em {t}s ({x}x solicitações por {s}s)",
 };

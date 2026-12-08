@@ -871,6 +871,11 @@ export const CONFIG = {
     // BURST: 2x requests for 30s"). Classic Survival and campaign levels 14
     // and 25 keep the 3x burst (core/events.js).
     burstMultiplier: 2,
+    // How long before an On Call burst a player with a Monitoring node hears
+    // of it (phase C unit 6): the roll that lands on TRAFFIC_BURST announces
+    // it, and the burst starts this many seconds later, for every player
+    // (core/events.js scheduleBurst). Classic fires it at the roll.
+    burstHeadsUpSec: 30,
     // The share of slots each page kind gets once both are unlocked and both
     // have a node to land on (a kind with no candidate node sits the slot
     // out). Relative weights; 0 takes a kind out of the schedule.
