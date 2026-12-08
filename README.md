@@ -170,6 +170,7 @@ Built something you're proud of? The share panel exports your architecture two w
 - **Camera Reset:** Press `R` to reset the camera position.
 - **Birds-Eye View:** Press `T` to switch between isometric and top-down view.
 - **Hide HUD:** Press `H` to toggle UI panels.
+- **Node Labels:** A name plate hangs under every node, with the tier on the services that have tiers ("Cache T2"). Press `L`, or the tag button beside Help, to hide or show them; the choice is remembered. Plates keep a steady size on screen, and fade where they would cover each other or when zoomed far out. Zoom in for the rest.
 - **Category Tabs:** The toolbar groups services into five tabs — Front Door, Compute, Data, Async, Ops. Keys `1-5` switch between them.
 - **Build Tools:** `V` Select, `C` Link, `X` Demolish, `U` Unlink. Each key is shown in the corner of its button.
 - **Select Tool:** Click a node to see its links, outgoing in cyan and incoming in magenta. Drag it to move it.
@@ -184,7 +185,7 @@ Built something you're proud of? The share panel exports your architecture two w
 - **Tap:** Works like a left click, once the finger lifts. It places the selected service, links two nodes, or demolishes and unlinks with those tools. A finger that slides away, or is joined by a second one, is not a tap, so a pinch never builds or demolishes anything.
 - **Tap a service:** Shows its stats, and the upgrade arrow when it has a higher tier; a Compute also gets its AUTO toggle. Tap either one to use it.
 - **One finger on a service:** Drag it to a new tile while the Select tool is active.
-- **Two fingers:** Drag to pan, pinch to zoom, twist to rotate (standing in for `Q`/`E`).
+- **Two fingers:** Drag to pan, pinch to zoom, twist to rotate (standing in for `Q`/`E`). Pinching in also makes room for the node labels a small screen has to fade.
 - **HUD tabs:** On a phone-sized screen, in portrait or landscape, the panels open one at a time from the row of icons under the time controls. Tap the open one again to clear the board. The last two icons reset the camera, standing in for `R`, and switch between the isometric and top-down views, standing in for `T`.
 
 ## Strategy Tips

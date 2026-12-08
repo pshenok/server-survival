@@ -18,9 +18,10 @@
 // and upgraded the Compute to tier 2 for $100 instead of placing a new one.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { STATE } from "../../src/state.js";
-import { resetGame, raycaster } from "../../game.js";
+import { resetGame, raycaster, labelGroup } from "../../game.js";
 import { createService } from "../../src/sim/topology.js";
 import { showLinkTargets } from "../../src/ui/link-feedback.js";
+import { getNodeLabels, setNodeLabelsEnabled, syncNodeLabels } from "../../src/ui/node-labels.js";
 import { CONFIG } from "../../src/config.js";
 import { applyToolbarGating, setToolbarCategory } from "../../src/ui/toolbar.js";
 
@@ -56,10 +57,32 @@ function meshRaycast(obj, hits) {
     }
 }
 
+// r128 Sprite.raycast, reduced to a vertical ray. A sprite faces the camera,
+// so seen from straight above (north-up) its quad lies flat: scale.x along x,
+// scale.y along z with screen-down toward +z, shifted off its position by
+// .center exactly as the library's alignedPosition does.
+function spriteRect(obj) {
+    const w = worldPos(obj);
+    return {
+        x: w.x + (0.5 - obj.center.x) * obj.scale.x,
+        z: w.z + (obj.center.y - 0.5) * obj.scale.y,
+        hw: obj.scale.x / 2,
+        hd: obj.scale.y / 2,
+        y: w.y,
+    };
+}
+
+function spriteRaycast(obj, hits) {
+    const r = spriteRect(obj);
+    if (Math.abs(pointer.x - r.x) <= r.hw && Math.abs(pointer.z - r.z) <= r.hd)
+        hits.push({ distance: CAMERA_Y - r.y, object: obj });
+}
+
 // r128 intersectObject(): raycast, then children when recursive. No
 // visibility check, exactly like the library.
 function intersectObject(obj, hits, recursive) {
     if (Object.prototype.hasOwnProperty.call(obj, "raycast")) obj.raycast(raycaster, hits);
+    else if (obj instanceof T.Sprite) spriteRaycast(obj, hits);
     else meshRaycast(obj, hits);
     if (recursive) for (const c of obj.children) intersectObject(c, hits, true);
 }
@@ -201,6 +224,51 @@ describe("a click on the empty tile beside a service reaches that tile", () => {
 
         expect(hit).toBe("nothing (ground)");
         expect(STATE.connections).toHaveLength(0);
+    });
+});
+
+// Node labels (#344) hang a plate under every node, over the tile in front of
+// it: the same shape of trap as the #313 ring. A plate is a caption only.
+describe("a node label is a caption, never a click target", () => {
+    function computePlate() {
+        setNodeLabelsEnabled(true);
+        createService("compute", new T.Vector3(0, 0, 0));
+        syncNodeLabels();
+        const rec = getNodeLabels().find((r) => r.id === STATE.services[0].id);
+        expect(rec, "the Compute has a plate").toBeDefined();
+        const r = spriteRect(rec.sprite);
+        // A point on the plate, off-centre toward +x so it lies on the empty
+        // tile beside the Compute's front and clear of both of its rings.
+        const spot = { x: r.x + r.hw * 0.6, z: r.z };
+        expect(Math.abs(spot.x - r.x) <= r.hw && Math.abs(spot.z - r.z) <= r.hd, "the spot is on the plate").toBe(true);
+        expect(Math.hypot(spot.x, spot.z), "the spot is clear of the Link ring").toBeGreaterThan(3.35);
+        return { rec, spot };
+    }
+
+    it("a click on the plate reaches the tile under it", () => {
+        const { spot } = computePlate();
+        setToolbarCategory("compute");
+        window.setTool("lambda");
+
+        const hit = clickWorld(spot.x, spot.z);
+
+        expect(hit).toBe("nothing (ground)");
+        expect(STATE.services.map((s) => s.type)).toEqual(["compute", "compute"]);
+        expect(STATE.services[0].tier).toBe(1);
+    });
+
+    it("even raycast directly, a plate reports no hit", () => {
+        const { rec, spot } = computePlate();
+        pointer = spot;
+        expect(raycaster.intersectObjects(labelGroup.children, true)).toEqual([]);
+
+        // Control: the same quad without the no-op IS hit by the model above,
+        // so the empty result is the label's own raycast, not a blind picker.
+        const bare = new T.Sprite(rec.material);
+        bare.position.set(rec.sprite.position.x, rec.sprite.position.y, rec.sprite.position.z);
+        bare.scale = { ...rec.sprite.scale };
+        bare.center.set(rec.sprite.center.x, rec.sprite.center.y);
+        expect(raycaster.intersectObjects([bare], true)).toHaveLength(1);
     });
 });
 

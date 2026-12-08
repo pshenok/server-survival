@@ -27,6 +27,9 @@ import {
 // Failure badges (#156) are anchored to services; wiping the board must
 // dispose their textures too — see the note in ui/failure-badges.js.
 import { clearFailureBadges } from "../ui/failure-badges.js";
+// Node labels (#344) are anchored to services too: demolish and clear-all
+// dispose their textures here, not a frame later in the reconciler.
+import { clearNodeLabels, disposeNodeLabel } from "../ui/node-labels.js";
 import { showLinkRejected } from "../ui/link-feedback.js";
 // Runtime-only cycle (game.js ⇄ topology.js) — established pattern: these
 // are top-level consts in game.js (scene groups + raycasting singletons),
@@ -404,6 +407,7 @@ function deleteObject(id) {
     orphaned.forEach((r) => removeRequest(r));
 
     svc.destroy();
+    disposeNodeLabel(id);
     STATE.services = STATE.services.filter((s) => s.id !== id);
     recomputePower();
     // THE REFUND IS A MONEY MOVEMENT, so it books itself like every other one.
@@ -514,6 +518,7 @@ function clearAllServices() {
     STATE.requests.forEach((r) => r.destroy());
     STATE.requests = [];
     clearFailureBadges();
+    clearNodeLabels();
     STATE.money = STATE.sandboxBudget;
 }
 

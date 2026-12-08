@@ -219,6 +219,9 @@ export class Sprite extends Object3D {
   constructor(material) {
     super();
     this.material = material;
+    // r128's anchor point within the quad (0.5, 0.5 = centred). Node labels
+    // (#344) move it to hang a plate under its node.
+    this.center = new Vector2(0.5, 0.5);
   }
 }
 

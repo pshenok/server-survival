@@ -756,6 +756,18 @@
           </svg>
         </button>
 
+        <!-- Node labels toggle (#344): the name plate under every node. L on a
+             keyboard. Default ON, persisted in localStorage; aria-pressed and
+             the off tint are kept in step by syncNodeLabelButton(). -->
+        <button id="tool-labels" title="Node labels (L)" data-i18n-title="node_labels" aria-pressed="true"
+          class="service-btn bg-gray-700 text-gray-200 rounded-lg w-8 h-8 flex items-center justify-center border border-gray-600"
+          onclick="toggleNodeLabels()">
+          <svg id="labels-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3.5 3.5h7.5l9.5 9.5-7.5 7.5-9.5-9.5z" />
+            <circle cx="7.5" cy="7.5" r="1.3" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+
         <!-- Music / SFX toggles (#112) -->
         <button id="tool-music" title="Music" data-i18n-title="music"
           class="service-btn bg-gray-700 text-gray-200 rounded-lg w-8 h-8 flex items-center justify-center border border-gray-600 bg-red-900 pulse-green"
@@ -1346,6 +1358,13 @@
               <strong data-i18n="rotate" class="text-white">Rotate</strong>
             </div>
             <p data-i18n="rotate_desc" class="text-gray-400">Press Q/E or drag with the middle mouse button to rotate the view.</p>
+          </div>
+
+          <div class="bg-gray-800/30 p-3 rounded border border-gray-700">
+            <div class="flex items-center mb-2">
+              <strong data-i18n="node_labels_heading" class="text-white">Labels</strong>
+            </div>
+            <p data-i18n="node_labels_desc" class="text-gray-400">Press L to show or hide the name and tier under every node.</p>
           </div>
         </div>
       </div>

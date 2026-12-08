@@ -34,6 +34,7 @@ This project uses vanilla JavaScript, HTML, and CSS with Three.js. No build step
 *   `src/`: Modularized code.
     *   `entities/`: Game entities like `Service` and `Request`.
     *   `services/`: Systems like `SoundService`.
+    *   `ui/`: DOM and in-scene UI, such as the failure badges and the node labels.
     *   `config.js`: Game configuration constants.
     *   `state.js`: Global game state.
 
