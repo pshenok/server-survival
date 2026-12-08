@@ -330,6 +330,9 @@ function loadGameState(saveData = null) {
                 randomEventTimer: 0,
                 activeEvent: null,
                 eventEndTime: 0,
+                // An announced On Call burst is not saved, as an active
+                // event is not: the loaded run starts with neither.
+                pendingBurst: null,
                 // The RPS surge warnings this run has already shown. game.js
                 // shows one per milestone the clock passes and counts them
                 // here, so the count follows the restored clock: starting it

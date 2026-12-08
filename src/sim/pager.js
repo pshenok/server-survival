@@ -207,8 +207,11 @@
 // (CONFIG.pager.burstMultiplier, core/events.js trafficBurstMultiplier;
 // phase C unit 6), with its own warning, "TRAFFIC BURST: 2x requests for
 // 30s", and no emoji on its toast or the event bar (addInterventionWarning's
-// `icon: false`). Classic and campaign levels 14 and 25 keep all four, the
-// burst at 3x, with their icons.
+// `icon: false`). A rolled burst lands CONFIG.pager.burstHeadsUpSec (30 s)
+// after its roll, and a player with a live Monitoring node is told at the
+// roll, "Monitoring: TRAFFIC BURST in 30s (2x requests for 30s)"; without one
+// nothing is said (core/events.js scheduleBurst). Classic and campaign levels
+// 14 and 25 keep all four, the burst at 3x and at its roll, with their icons.
 //
 // WHEN THE PLAYER HEARS OF A PAGE (phase B unit 9): Monitoring decides.
 // pageNotice() is the rule the page card (src/ui/oncall-ui.js) follows; the

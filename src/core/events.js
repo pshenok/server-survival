@@ -20,6 +20,12 @@ import { FAIL_REASONS } from "./failure-reasons.js";
 // cannot distinguish "spike ended" from "session reset/died"). Observation
 // only; runtime-only cycle on the established pattern.
 import { achievements } from "../achievements/achievements.js";
+// On Call's burst heads-up (phase C unit 6) reaches a player with a
+// Monitoring node only, by the same rule as the pager's notices. Runtime-only
+// cycle (metrics.js imports addInterventionWarning from here) on the
+// established pattern: a hoisted function declaration, only called when a
+// burst is rolled.
+import { hasMonitoring } from "./metrics.js";
 
 function updateMaliciousSpike(dt) {
     if (STATE.gameMode === "campaign") {
@@ -373,6 +379,10 @@ function updateRandomEvents(dt) {
 
     const config = CONFIG.survival.randomEvents;
 
+    // On Call: a burst rolled headsUpSec ago lands now, before this frame's
+    // roll, so a roll on the frame it lands finds it active.
+    startDueBurst();
+
     // Check if event should trigger
     if (STATE.intervention.randomEventTimer >= config.checkInterval) {
         STATE.intervention.randomEventTimer = 0;
@@ -423,11 +433,53 @@ const CLASSIC_BURST_MULTIPLIER = 3.0;
  * What a TRAFFIC_BURST multiplies the request rate by in this run (phase C
  * unit 6, decision 1 of the On Call plan): CONFIG.pager.burstMultiplier (2x)
  * in On Call, 3x everywhere else (Classic Survival, campaign levels 14 and
- * 25, sandbox), as before. The burst's 30 s and its draws are the same in
- * both modes.
+ * 25, sandbox), as before. The burst's 30 s and the roll that draws it are
+ * the same in both modes; On Call starts it 30 s after the roll
+ * (scheduleBurst).
  */
 function trafficBurstMultiplier() {
     return isOnCallRun() ? CONFIG.pager.burstMultiplier : CLASSIC_BURST_MULTIPLIER;
+}
+
+/**
+ * On Call's heads-up before a burst (phase C unit 6, decision 1 of the On
+ * Call plan). In an On Call run a roll that lands on TRAFFIC_BURST does not
+ * fire it: the burst is set for CONFIG.pager.burstHeadsUpSec (30 s) later
+ * (STATE.intervention.pendingBurst, game time), and a player with a
+ * Monitoring node (hasMonitoring(), core/metrics.js) is told at the roll,
+ * "Monitoring: TRAFFIC BURST in 30s (2x requests for 30s)", a toast with no
+ * emoji. Without one nothing is said; the burst lands at the same moment
+ * either way. Until it lands the pending burst holds the roll as an active
+ * event does, so no other event starts in between. A burst named by a caller
+ * (a resume after a pause, a test) fires at once, as before; Classic
+ * Survival and the campaign levels never set one.
+ */
+function scheduleBurst(duration) {
+    const headsUpSec = CONFIG.pager.burstHeadsUpSec;
+    STATE.intervention.pendingBurst = {
+        at: STATE.elapsedGameTime + headsUpSec,
+        duration,
+    };
+    if (!hasMonitoring()) return;
+    addInterventionWarning(
+        i18n.t('oncall_burst_heads_up', {
+            t: headsUpSec,
+            x: trafficBurstMultiplier(),
+            s: Math.ceil(duration / 1000),
+        }),
+        "warning",
+        8000,
+        { icon: false }
+    );
+}
+
+// Start the pending burst once its moment has come (game time, so a pause
+// holds it).
+function startDueBurst() {
+    const pending = STATE.intervention.pendingBurst;
+    if (!pending || STATE.elapsedGameTime < pending.at) return;
+    STATE.intervention.pendingBurst = null;
+    triggerRandomEvent("TRAFFIC_BURST", pending.duration);
 }
 
 function triggerRandomEvent(
@@ -436,6 +488,8 @@ function triggerRandomEvent(
     outageServiceId = null
 ) {
     if (!STATE.intervention || STATE.intervention.activeEvent) return;
+    // On Call's announced burst counts as the event in progress.
+    if (STATE.intervention.pendingBurst) return;
 
     const config = CONFIG.survival.randomEvents;
     // The roll draws from all four types in either mode, so a Classic run
@@ -444,10 +498,16 @@ function triggerRandomEvent(
     // the next check is checkInterval away), which keeps TRAFFIC_BURST at its
     // Classic rate instead of making every event a burst. A retired type
     // named by a caller is refused the same way.
-    if (!eventType)
+    const rolled = !eventType;
+    if (rolled)
         eventType = config.types[Math.floor(Math.random() * config.types.length)];
     if (retiredByOnCall(eventType)) return;
     if (!duration) duration = 30000; // 30 seconds
+    // On Call announces a rolled burst and starts it headsUpSec later.
+    if (rolled && eventType === "TRAFFIC_BURST" && isOnCallRun()) {
+        scheduleBurst(duration);
+        return;
+    }
 
     STATE.intervention.activeEvent = eventType;
     // `duration` stays in ms (the callers' and the HUD's unit); the deadline

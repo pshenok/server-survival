@@ -546,6 +546,8 @@ function resetGame(mode = "survival") {
         STATE.intervention.pausedEvent = null;
         STATE.intervention.remainingTime = 0;
         STATE.intervention.pausedOutageServiceId = null;
+        // An On Call burst announced in the last run does not land in this one.
+        STATE.intervention.pendingBurst = null;
         STATE.intervention.costMultiplier = 1.0;
         STATE.intervention.trafficBurstMultiplier = 1.0;
         STATE.intervention.currentMilestoneIndex = 0;

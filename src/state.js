@@ -103,6 +103,9 @@ export const STATE = {
         eventEndTime: 0,
         pausedEvent: null,
         remainingTime: 0,
+        // On Call: a rolled burst waiting out its heads-up, { at, duration }
+        // (core/events.js scheduleBurst), or null.
+        pendingBurst: null,
 
         // RPS milestone tracking
         currentMilestoneIndex: 0,

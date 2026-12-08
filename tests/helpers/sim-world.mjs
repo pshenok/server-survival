@@ -65,6 +65,7 @@ export function resetWorld({ money = 100000, gameMode = "sandbox" } = {}) {
     STATE.intervention.pausedEvent = null;
     STATE.intervention.remainingTime = 0;
     STATE.intervention.pausedOutageServiceId = null;
+    STATE.intervention.pendingBurst = null;
     STATE.intervention.currentMilestoneIndex = 0;
     STATE.intervention.trafficShiftActive = false;
     STATE.intervention.trafficShiftTimer = 0;
