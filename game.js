@@ -40,8 +40,8 @@ import { checkSmartHints } from "./src/core/hints.js";
 import { upkeepInstanceFactor } from "./src/sim/autoscaling.js";
 import { resetResilience } from "./src/sim/circuit-breaker.js";
 // The On Call pager (v3.2): survival's incidents, ticked after the random
-// events; a new run starts it clean. Off for players until its UI lands
-// (CONFIG.pager.enabled).
+// events; a new run starts it clean. Off for players (CONFIG.pager.enabled)
+// until On Call ships; the ?oncall=1 preview switch turns it on in a tab.
 import { resetPager, updatePager } from "./src/sim/pager.js";
 import { recomputePower } from "./src/sim/power.js";
 import { getRollingGoodput, metricsTick, resetMetrics } from "./src/core/metrics.js";
@@ -111,6 +111,10 @@ import {
     toggleView,
     endPointerInteraction,
 } from "./src/input/handlers.js";
+// The on-call stack (v3.2): the page cards, the chips, the paged node's ring
+// and the pan to it. Synced once per rendered frame, cleared on reset; it
+// draws only while the pager is on.
+import { clearOnCallUI, syncOnCallUI } from "./src/ui/oncall-ui.js";
 // Share Architecture (#157): the share modal, PNG export, and the ?arch=
 // link. consumeSharedArchParam/rebuildSharedArch are called from the boot
 // path below; the modal handlers are re-exposed in the ESM-boundary block.
@@ -599,6 +603,8 @@ function resetGame(mode = "survival") {
     // Same for the node labels (#344): every plate belongs to the old board.
     // The Internet's comes back on the next frame.
     clearNodeLabels();
+    // ...and the on-call cards and rings: no page outlived resetPager above.
+    clearOnCallUI();
     STATE.hints = {
       lastHintTime: 0,
       dismissedHints: new Set(),
@@ -1573,6 +1579,9 @@ function animate(time) {
     // Node labels (#344): follow drags, upgrades, zoom and declutter. Real
     // time, not game time: the camera moves while the board is paused.
     syncNodeLabels(clampedDt);
+    // The on-call stack: cards, ring pulse and the camera ease, on real time
+    // like the labels, so a page can be read and answered while paused.
+    syncOnCallUI(clampedDt);
     renderer.render(scene, camera);
 }
 

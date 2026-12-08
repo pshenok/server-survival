@@ -1007,4 +1007,20 @@ export const NE_TRANSLATIONS = {
     "scoreboard_col_date": "मिति",
     "scoreboard_clear": "स्कोरबोर्ड खाली गर्नुहोस्",
     "scoreboard_clear_confirm": "यो उपकरणमा सुरक्षित गरिएका सबै स्कोर मेटाउने?",
+
+    // ===== On Call (v3.2): the page cards (src/ui/oncall-ui.js) =====
+    "oncall_stack_label": "अन-कल पेजहरू",
+    "oncall_leak_title": "पेज · मेमोरी लिक",
+    "oncall_leak_warning": "{type} मा मेमोरी लिक छ, तर क्षमता अझै पूरा छ। {s}s मा असफलता सुरु हुन्छ।",
+    "oncall_leak_failing": "{type} को क्षमता {pct}% छ र घट्दैछ।",
+    "oncall_leak_crashed": "{type} को मेमोरी सकियो र बन्द भयो। {s}s मा फर्किन्छ, लिक भने रहन्छ।",
+    "oncall_leak_rolling": "{type}: रोलिङ रिस्टार्ट, इन्स्टेन्स {i} / {n}।",
+    "oncall_leak_restarting": "{type} रिस्टार्ट हुँदैछ, अझै {s}s अफलाइन।",
+    "oncall_restart_rolling": "रिस्टार्ट · रोलिङ",
+    "oncall_restart_offline": "रिस्टार्ट · {s}s अफलाइन",
+    "oncall_replace": "बदल्नुहोस् · ${cost}",
+    "oncall_replace_no_money": "पैसा पुगेन: बदल्न ${cost} लाग्छ।",
+    "oncall_fixed": "{s}s मा ठीक भयो।",
+    "oncall_more": "+{n} थप पेज",
+    "oncall_show_node": "बोर्डमा {type} देखाउनुहोस्",
 };

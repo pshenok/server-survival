@@ -1007,4 +1007,20 @@ export const FR_TRANSLATIONS = {
     "scoreboard_col_date": "Date",
     "scoreboard_clear": "Effacer le classement",
     "scoreboard_clear_confirm": "Effacer tous les scores enregistrés sur cet appareil ?",
+
+    // ===== On Call (v3.2): the page cards (src/ui/oncall-ui.js) =====
+    "oncall_stack_label": "Alertes d'astreinte",
+    "oncall_leak_title": "ALERTE · Fuite mémoire",
+    "oncall_leak_warning": "{type} a une fuite mémoire mais tourne encore à pleine capacité. Les échecs commencent dans {s} s.",
+    "oncall_leak_failing": "{type} est à {pct} % de sa capacité et continue de baisser.",
+    "oncall_leak_crashed": "{type} n'a plus de mémoire et est hors service. Retour dans {s} s, toujours avec la fuite.",
+    "oncall_leak_rolling": "{type} : redémarrage progressif, instance {i} sur {n}.",
+    "oncall_leak_restarting": "{type} redémarre, hors ligne encore {s} s.",
+    "oncall_restart_rolling": "Redémarrer · progressif",
+    "oncall_restart_offline": "Redémarrer · {s} s hors ligne",
+    "oncall_replace": "Remplacer · ${cost}",
+    "oncall_replace_no_money": "Pas assez d'argent : remplacer coûte ${cost}.",
+    "oncall_fixed": "Réglé en {s} s.",
+    "oncall_more": "+{n} autres alertes",
+    "oncall_show_node": "Montrer {type} sur le plateau",
 };

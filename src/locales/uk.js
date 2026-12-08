@@ -990,4 +990,20 @@ export const UK_TRANSLATIONS = {
     "scoreboard_col_date": "Дата",
     "scoreboard_clear": "Очистити таблицю",
     "scoreboard_clear_confirm": "Видалити всі збережені результати на цьому пристрої?",
+
+    // ===== On Call (v3.2): the page cards (src/ui/oncall-ui.js) =====
+    "oncall_stack_label": "Виклики чергового",
+    "oncall_leak_title": "ВИКЛИК · Витік памʼяті",
+    "oncall_leak_warning": "{type}: витік памʼяті, але потужність поки повна. Збої почнуться за {s} с.",
+    "oncall_leak_failing": "{type}: {pct}% потужності, і вона падає.",
+    "oncall_leak_crashed": "{type}: памʼять закінчилася, вузол лежить. Повернеться за {s} с, витік лишиться.",
+    "oncall_leak_rolling": "{type}: поетапний перезапуск, екземпляр {i} з {n}.",
+    "oncall_leak_restarting": "{type} перезапускається, офлайн ще {s} с.",
+    "oncall_restart_rolling": "Перезапуск · поетапно",
+    "oncall_restart_offline": "Перезапуск · {s} с офлайн",
+    "oncall_replace": "Замінити · ${cost}",
+    "oncall_replace_no_money": "Бракує грошей: заміна коштує ${cost}.",
+    "oncall_fixed": "Виправлено за {s} с.",
+    "oncall_more": "Ще викликів: {n}",
+    "oncall_show_node": "Показати {type} на полі",
 };

@@ -581,3 +581,284 @@ body.event-active {
     height: 2.25rem;
   }
 }
+
+/* On Call stack (v3.2, src/ui/oncall-ui.js). The open pages as cards, at the
+   top of the right HUD column on a desktop: sticky, so a column scrolled down
+   to Finances still shows a page arriving. Every control is at least 44px
+   tall, the touch-target minimum. Icons are inline SVG.
+
+   On a phone-sized screen oncall-ui.js adds .oc-compact (the phone HUD's own
+   breakpoints: under 768px wide, or 500px tall or less). The stack then sits
+   at the bottom right, above the toolbar's band, clear of the time controls,
+   the HUD tabs and the panels they open at the top; each card folds to a
+   one-line chip (.oc-chip) until a tap opens it (.oc-open). */
+.oncall-stack {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  width: 18rem;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.oncall-stack[hidden] {
+  display: none !important;
+}
+
+.oc-card {
+  pointer-events: auto;
+  background: rgba(15, 23, 42, 0.94);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  border-left: 4px solid #ef4444;
+  border-radius: 0.75rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  color: #e5e7eb;
+  overflow: hidden;
+  cursor: pointer;
+  animation: ocCardIn 0.32s cubic-bezier(0.2, 0.9, 0.25, 1.15);
+  transition: border-color 0.25s ease, opacity 0.35s ease, transform 0.35s ease;
+}
+
+@keyframes ocCardIn {
+  from {
+    opacity: 0;
+    transform: translateX(24px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.oc-card.oc-phase-warning {
+  border-color: rgba(245, 158, 11, 0.45);
+  border-left-color: #f59e0b;
+}
+
+.oc-card.oc-phase-restarting {
+  border-color: rgba(34, 211, 238, 0.4);
+  border-left-color: #22d3ee;
+}
+
+.oc-card.oc-done {
+  border-color: rgba(52, 211, 153, 0.45);
+  border-left-color: #34d399;
+  cursor: default;
+}
+
+.oc-card.oc-leaving {
+  opacity: 0;
+  transform: translateX(16px);
+}
+
+.oc-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: inherit;
+}
+
+.oc-dot {
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
+  animation: ocDotPulse 1s ease-in-out infinite;
+}
+
+.oc-phase-warning .oc-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 8px #f59e0b;
+}
+
+.oc-phase-restarting .oc-dot {
+  background: #22d3ee;
+  box-shadow: 0 0 8px #22d3ee;
+}
+
+.oc-done .oc-dot {
+  background: #34d399;
+  box-shadow: none;
+  animation: none;
+}
+
+@keyframes ocDotPulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.oc-icon {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+  color: #fca5a5;
+}
+
+.oc-icon-done,
+.oc-done .oc-icon-page {
+  display: none;
+}
+
+.oc-done .oc-icon-done {
+  display: block;
+  color: #6ee7b7;
+}
+
+.oc-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fecaca;
+}
+
+.oc-head-type,
+.oc-chevron {
+  display: none;
+}
+
+.oc-detail {
+  padding: 0 0.75rem 0.75rem;
+}
+
+.oc-body {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: #d1d5db;
+}
+
+/* A label stays on one line; when both do not fit side by side the second
+   button wraps under the first and each takes the full width. */
+.oc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.oc-done .oc-actions,
+.oc-done .oc-reason {
+  display: none;
+}
+
+.oc-btn {
+  flex: 1 1 auto;
+  min-width: 44px;
+  max-width: 100%;
+  white-space: nowrap;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f3f4f6;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.oc-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #38bdf8;
+}
+
+.oc-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.oc-btn-icon {
+  flex-shrink: 0;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.oc-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oc-reason {
+  margin: 0.375rem 0 0;
+  font-size: 0.7rem;
+  color: #fca5a5;
+}
+
+.oc-more {
+  align-self: flex-end;
+  padding: 0 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #9ca3af;
+  text-shadow: 0 1px 2px #000;
+}
+
+/* Phone: above the toolbar's band, right-aligned, never taller than the room
+   between that band and the HUD tabs (it scrolls inside itself past that). */
+.oncall-stack.oc-compact {
+  position: fixed;
+  top: auto;
+  right: 0.5rem;
+  bottom: var(--hud-bottom);
+  width: min(22rem, calc(100vw - 1rem));
+  max-height: calc(100vh - var(--hud-bottom) - 7.5rem - var(--hud-top));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  z-index: 35;
+}
+
+.oc-chip .oc-head-type {
+  display: block;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: #9ca3af;
+}
+
+.oc-chip .oc-chevron {
+  display: block;
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+  margin-left: auto;
+  color: #9ca3af;
+  transition: transform 0.2s ease;
+}
+
+.oc-chip.oc-open .oc-chevron {
+  transform: rotate(180deg);
+}
+
+.oc-chip:not(.oc-open):not(.oc-done) .oc-detail {
+  display: none;
+}
+
+.oc-chip.oc-done .oc-chevron {
+  display: none;
+}

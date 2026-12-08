@@ -22,6 +22,8 @@ import { resetGame, raycaster, labelGroup } from "../../game.js";
 import { createService } from "../../src/sim/topology.js";
 import { showLinkTargets } from "../../src/ui/link-feedback.js";
 import { getNodeLabels, setNodeLabelsEnabled, syncNodeLabels } from "../../src/ui/node-labels.js";
+import { openLeakPage } from "../../src/sim/pager.js";
+import { getPageRings, syncOnCallUI } from "../../src/ui/oncall-ui.js";
 import { CONFIG } from "../../src/config.js";
 import { applyToolbarGating, setToolbarCategory } from "../../src/ui/toolbar.js";
 
@@ -269,6 +271,69 @@ describe("a node label is a caption, never a click target", () => {
         bare.scale = { ...rec.sprite.scale };
         bare.center.set(rec.sprite.center.x, rec.sprite.center.y);
         expect(raycaster.intersectObjects([bare], true)).toHaveLength(1);
+    });
+});
+
+// The On Call ring (v3.2, ui/oncall-ui.js): a paged node wears a red ring
+// (radius 2.8 to 3.1) that, like the #313 Link ring, lies on the tiles around
+// it. It is a cue only: a click there must reach the tile, not demolish,
+// upgrade or select the paged node.
+describe("the on-call ring is a cue, never a click target", () => {
+    // Past the load ring (2.7), short of the Link ring (3.0): only the
+    // on-call ring reaches here, on the empty tile beside the Compute.
+    const RING_X = 2.95;
+
+    function pagedCompute() {
+        STATE.pager.enabled = true; // the ?oncall=1 preview, for this run
+        createService("compute", new T.Vector3(0, 0, 0));
+        const compute = STATE.services[0];
+        expect(openLeakPage(compute), "the Compute is paged").not.toBeNull();
+        syncOnCallUI();
+        const [ring] = getPageRings();
+        expect(ring?.mesh.parent, "the ring hangs on the Compute").toBe(compute.mesh);
+        const p = ring.mesh.geometry.parameters;
+        expect(RING_X >= p.innerRadius && RING_X <= p.outerRadius, "the spot is on the ring").toBe(true);
+        return { compute, ring };
+    }
+
+    it("a click on the ring with the Delete tool demolishes nothing", () => {
+        pagedCompute();
+        window.setTool("delete");
+
+        const hit = clickWorld(RING_X, 0);
+
+        expect({ pickedBy: hit, services: STATE.services.length }).toEqual({
+            pickedBy: "nothing (ground)",
+            services: 1,
+        });
+    });
+
+    it("the Compute tool places a new Compute there, not an upgrade of the paged one", () => {
+        const { compute } = pagedCompute();
+        setToolbarCategory("compute");
+        window.setTool("lambda");
+
+        const hit = clickWorld(RING_X, 0);
+
+        expect(hit).toBe("nothing (ground)");
+        expect(STATE.services.map((s) => s.type)).toEqual(["compute", "compute"]);
+        expect(compute.tier).toBe(1);
+    });
+
+    it("even raycast directly, the ring reports no hit; the same ring without its no-op does", () => {
+        const { compute, ring } = pagedCompute();
+        pointer = { x: RING_X, z: 0 };
+        expect(raycaster.intersectObjects([ring.mesh], true)).toEqual([]);
+
+        // Control: the picker model is not blind to a ring at that spot.
+        const bare = new T.Mesh(ring.mesh.geometry, ring.mesh.material);
+        bare.position.y = ring.mesh.position.y;
+        compute.mesh.add(bare);
+        try {
+            expect(raycaster.intersectObjects([bare], true)).toHaveLength(1);
+        } finally {
+            compute.mesh.remove(bare);
+        }
     });
 });
 

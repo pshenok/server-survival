@@ -30,6 +30,8 @@ import { clearFailureBadges } from "../ui/failure-badges.js";
 // Node labels (#344) are anchored to services too: demolish and clear-all
 // dispose their textures here, not a frame later in the reconciler.
 import { clearNodeLabels, disposeNodeLabel } from "../ui/node-labels.js";
+// The on-call ring a paged node wears (ui/oncall-ui.js) goes with the node.
+import { disposePageRing } from "../ui/oncall-ui.js";
 import { showLinkRejected } from "../ui/link-feedback.js";
 // Runtime-only cycle (game.js ⇄ topology.js) — established pattern: these
 // are top-level consts in game.js (scene groups + raycasting singletons),
@@ -408,6 +410,7 @@ function deleteObject(id) {
 
     svc.destroy();
     disposeNodeLabel(id);
+    disposePageRing(id);
     STATE.services = STATE.services.filter((s) => s.id !== id);
     recomputePower();
     // THE REFUND IS A MONEY MOVEMENT, so it books itself like every other one.
