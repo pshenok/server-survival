@@ -204,6 +204,36 @@ describe("save -> load round trip", () => {
     expect(STATE.services[0].position.z).toBe(savedPos.z);
   });
 
+  it("a Survival run loaded at 10:00 does not show the RPS surge warnings it already passed again", async () => {
+    const { calculateTargetRPS } = await import("../../game.js");
+    const milestones = CONFIG.survival.rpsAcceleration.milestones;
+    const toasts = () => document.querySelectorAll("#intervention-warnings .intervention-warning").length;
+    const box = document.getElementById("intervention-warnings") || document.body.appendChild(
+      Object.assign(document.createElement("div"), { id: "intervention-warnings" })
+    );
+    box.replaceChildren();
+
+    loadGameState(baseSave({ gameMode: "survival", elapsedGameTime: 600 }));
+    const passed = milestones.filter((m) => m.time <= 600).length;
+    expect(passed).toBeGreaterThan(4);
+    expect(STATE.intervention.currentMilestoneIndex).toBe(passed);
+    calculateTargetRPS(600.5);
+    expect(toasts()).toBe(0);
+
+    // The next milestone still warns when the clock reaches it.
+    const next = milestones[passed];
+    if (next) {
+      calculateTargetRPS(next.time);
+      expect(STATE.intervention.currentMilestoneIndex).toBe(passed + 1);
+      expect(toasts()).toBe(1);
+    }
+
+    // A run loaded before the first milestone starts from 0, as a new one does.
+    box.replaceChildren();
+    loadGameState(baseSave({ gameMode: "survival", elapsedGameTime: 30 }));
+    expect(STATE.intervention.currentMilestoneIndex).toBe(0);
+  });
+
   it("in-flight requests are never persisted", () => {
     saveGameState("browser");
     const data = JSON.parse(globalThis.localStorage.getItem(SAVE_KEY));
