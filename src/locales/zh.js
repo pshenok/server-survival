@@ -1025,4 +1025,10 @@ export const ZH_TRANSLATIONS = {
     "oncall_fixed": "用时 {s} 秒修复。",
     "oncall_more": "还有 {n} 条告警",
     "oncall_show_node": "在面板上显示 {type}",
+    "oncall_down_title": "告警 · {type} 宕机",
+    "oncall_down_body": "修复之前它会一直宕机。",
+    "oncall_down_repairing": "{type} 正在修复，{s} 秒后恢复。",
+    "oncall_repair_now": "立即修复 · ${cost}",
+    "oncall_repair_slow": "慢速修复 · 免费 · {s} 秒",
+    "oncall_repair_no_money": "资金不足：立即修复需要 ${cost}。",
 };

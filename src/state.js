@@ -122,7 +122,8 @@ export const STATE = {
         trips: 0,       // circuit breakers opened this session
         retries: 0,     // requests retried via a healthy peer
         outages: 0,     // SERVICE_OUTAGE events (random or campaign-forced),
-                        // and the pager's OOM crashes (src/sim/pager.js)
+                        // and the pager's OOM crashes and Node down pages
+                        // (src/sim/pager.js)
         drained: 0,     // requests recovered by a DLQ auto-drain (#234)
     },
 

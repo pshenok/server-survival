@@ -70,8 +70,9 @@ function isRoutable(service) {
     // event system re-enables disabled services, and using it would let a
     // pause cancel a model load.
     if (service.modelLoading) return false;
-    // A node the On Call pager has offline (an OOM crash, a lone restart;
-    // src/sim/pager.js). The same dedicated-flag rule as modelLoading.
+    // A node the On Call pager has offline (an OOM crash, a lone restart, a
+    // Node down page; src/sim/pager.js). The same dedicated-flag rule as
+    // modelLoading.
     if (service.page?.offline) return false;
     if (service.breakerState === "open") return false;
     if (service.breakerState === "half-open") return service.breakerProbes > 0;

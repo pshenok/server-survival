@@ -850,9 +850,24 @@ export const CONFIG = {
   // runs in that tab. It stays false here: Classic Survival plays as before.
   pager: {
     enabled: false,
-    unlockSec: 180, // the first page arrives at 3:00
+    unlockSec: 180, // the first page arrives at 3:00 (a leak; Node down from down.unlockSec)
     minIntervalSec: 60, // then one every 60-80 s, drawn from Math.random
     maxIntervalSec: 80,
+    // The share of slots each page kind gets once both are unlocked and both
+    // have a node to land on (a kind with no candidate node sits the slot
+    // out). Relative weights; 0 takes a kind out of the schedule.
+    mix: { leak: 1, down: 1 },
+    // NODE DOWN (phase B unit 8; it replaces SERVICE_OUTAGE in On Call): the
+    // node is offline until the player repairs it. Any service on the request
+    // path; the four listed carry no request of their own through it (an
+    // unwireable Monitoring or Substation, the DLQ failure sink, the
+    // Scheduler traffic source), so a page there would ask nothing.
+    down: {
+      unlockSec: 300, // from 5:00
+      excludeTypes: ["monitor", "power", "dlq", "scheduler"],
+      repairNowSec: 5, // "Repair now": the repair price (degradation.repairCostPercent)
+      repairSlowSec: 60, // "Repair slowly": free
+    },
     leak: {
       types: ["compute", "container"],
       warningSec: 45, // the page's notice: no effect on the node yet

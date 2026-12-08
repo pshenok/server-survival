@@ -1025,4 +1025,10 @@ export const RU_TRANSLATIONS = {
     "oncall_fixed": "Исправлено за {s} с.",
     "oncall_more": "Ещё вызовов: {n}",
     "oncall_show_node": "Показать {type} на поле",
+    "oncall_down_title": "ВЫЗОВ · {type} лежит",
+    "oncall_down_body": "Узел будет лежать, пока вы его не почините.",
+    "oncall_down_repairing": "{type} в ремонте. Вернётся через {s} с.",
+    "oncall_repair_now": "Починить сейчас · ${cost}",
+    "oncall_repair_slow": "Чинить медленно · бесплатно · {s} с",
+    "oncall_repair_no_money": "Не хватает денег: срочный ремонт стоит ${cost}.",
 };

@@ -60,7 +60,7 @@
 // reset, through STATE.pager.enabled), `pager: false` forces it off, and
 // leaving it out keeps whatever the game's reset chose. Two players ship
 // here: IdleBot, who never touches the board, and PagerBot, who answers
-// every page.
+// every page, the memory leak and (phase B unit 8) Node down.
 
 import { STATE, CONFIG, resetWorld } from "./sim-world.mjs";
 import {
@@ -80,7 +80,14 @@ import {
 } from "../../src/core/events.js";
 import { getAutoRepairUpkeep, processAutoRepair } from "../../src/core/economy.js";
 import { metricsTick } from "../../src/core/metrics.js";
-import { replaceNode, restartNode, updatePager } from "../../src/sim/pager.js";
+import {
+  repairNow,
+  repairSlowly,
+  replaceNode,
+  restartNode,
+  updatePager,
+} from "../../src/sim/pager.js";
+import { isRoutable } from "../../src/sim/circuit-breaker.js";
 
 export { STATE, CONFIG };
 
@@ -103,19 +110,50 @@ export const IdleBot = () => {};
 // first fix.
 export const PAGER_BOT_REACT_SEC = 5;
 
-// The player who answers every page, the plan's way: Restart when the paged
-// node is an ASG fleet of 2+ ready instances (a rolling restart is free,
-// keeps the node routable and, with its surge instance, its capacity; at the
-// ASG's cap it has no surge and the instances left must carry the load: see
-// the go/no-go notes in tests/sim/pager.test.mjs), otherwise Replace (no
-// downtime, the build price), and Restart anyway when Replace is not
-// affordable. One decision per fix, recorded through ctx.decide.
+/**
+ * Whether `service` has a REDUNDANT SIBLING right now: another node of its
+ * type, routable, that something upstream of `service` (a node, or the
+ * Internet) is also wired to, so that upstream already has somewhere else to
+ * send the traffic. A player's reading of the board, for PagerBot's Node
+ * down answer; the sim itself never asks it (routing decides what a down
+ * node costs, see src/sim/pager.js).
+ */
+export function hasRedundantSibling(service, state = STATE) {
+  const upstreams = [
+    state.internetNode,
+    ...state.services.filter((s) => s !== service),
+  ].filter((u) => u?.connections?.includes(service.id));
+  return state.services.some(
+    (s) =>
+      s !== service &&
+      s.type === service.type &&
+      isRoutable(s) &&
+      upstreams.some((u) => u.connections.includes(s.id))
+  );
+}
+
+// The player who answers every page, the plan's way. A memory leak: Restart
+// when the paged node is an ASG fleet of 2+ ready instances (a rolling
+// restart is free, keeps the node routable and, with its surge instance, its
+// capacity; at the ASG's cap it has no surge and the instances left must
+// carry the load: see the go/no-go notes in tests/sim/pager.test.mjs),
+// otherwise Replace (no downtime, the build price), and Restart anyway when
+// Replace is not affordable. Node down: Repair slowly (free) when the node
+// has a redundant sibling, otherwise Repair now (5 s, the repair price), and
+// slowly anyway when that is not affordable. One decision per fix, recorded
+// through ctx.decide.
 export function PagerBot(state, ctx) {
   for (const page of [...(state.pager?.pages || [])]) {
-    if (page.phase === "restarting") continue;
+    if (page.phase === "restarting" || page.phase === "repairing") continue;
     if (state.elapsedGameTime - page.openedAt < PAGER_BOT_REACT_SEC - 1e-6) continue;
     const service = state.services.find((s) => s.id === page.serviceId);
     if (!service) continue;
+    if (page.kind === "down") {
+      const spare = hasRedundantSibling(service, state);
+      if (!spare && repairNow(service)) ctx.decide("repair-now");
+      else if (repairSlowly(service)) ctx.decide("repair-slow");
+      continue;
+    }
     const fleet = service.asgEnabled && (service.instances || 1) >= 2;
     if (fleet && restartNode(service)) ctx.decide("restart");
     else if (!fleet && replaceNode(service)) ctx.decide("replace");
