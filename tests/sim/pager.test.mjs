@@ -1,6 +1,8 @@
 // The On Call pager, phase A unit 5 (v3.2 "On Call"): src/sim/pager.js with
 // the memory-leak page only and no UI, plus the IdleBot vs PagerBot
-// go/no-go the plan puts before any UI is built.
+// go/no-go the plan puts before any UI is built. Phase B unit 7 (B7) gave a
+// fleet's rolling Restart its surge instance; its tests and the re-run of
+// the go/no-go are marked B7 below.
 //
 // What is pinned here, from the backlog's B5 test list:
 //   - pages never fire outside survival: sandbox, and campaign levels 14 and
@@ -19,6 +21,21 @@
 //   - the leak battery: the cardinal invariant on leaking, crashed and
 //     restarting nodes
 //   - the GO/NO-GO measurement, IdleBot vs PagerBot on the survival harness
+//
+// And from B7's (rolling restart with surge):
+//   - on a fleet of 2 at the ASG's survival target, a Restart boots one
+//     surge instance, rolls, retires it, and fails nothing; ready capacity
+//     never drops below its pre-restart value, frame by frame (also when
+//     pressed mid-failing)
+//   - at the ASG's cap (ready + warming) no surge: phase A's roll, one out
+//     at a time, and the fleet never grows
+//   - the surge instance is not the scaler's: it never blocks a scale-out
+//     and scale-in never retires it; an ASG switched off mid-surge takes it
+//     away; Replace mid-roll retires it
+//   - the lone-node path unchanged (6 s offline, no surge)
+//   - the surge battery: the cardinal invariant with surge instances warming
+//     and ready, through Replace, an ASG switched off and a demolish
+//   - the go/no-go re-run (the B7 table below the phase A one)
 //
 // ---------------------------------------------------------------------------
 // GO/NO-GO, measured 2026-12-08 on the survival-run harness (real resetGame,
@@ -76,6 +93,58 @@
 // A surge instance (boot the replacement first) or counting the restarting
 // instance as not ready would answer both; that is a design call for the
 // UI and runbook units, not a constant to tune here.
+//
+// ---------------------------------------------------------------------------
+// B7 RE-RUN, measured 2026-12-08 after the surge (same harness, board, seeds
+// and CONFIG.pager numbers as above, nothing tuned; IdleBot is unchanged,
+// since it never restarts). A fleet's Restart now boots one surge instance
+// (3 s warmup on Compute), rolls the fleet one instance at a time while it
+// stands in, and retires it; at the ASG's cap it rolls as in phase A.
+//
+// Random events OFF (the gate runs the 15:00 cap; SS_SWEEP=1 the 25:00 one):
+//              PagerBot (cap 25:00)            PagerBot (cap 15:00)
+//   seed    end      minRep per 10  phase A   end      minRep per 10
+//   0x5eed  survived  91.9   8.7    22:03.2   survived  97.3   8.0
+//   0x1234  15:22.1   -2.9   9.3    survived  survived  96.0  10.0
+//   0xabcd  18:40.2   -4.5   8.1     7:38.5   survived  96.7   8.0
+//   0x0f0f  24:29.5   -5.2   8.3    16:25.1   survived  96.5   8.0
+//   0x7777  survived  96.2   8.7    23:08.2   survived  96.2  10.0
+//   median  24:29.5          8.7    22:03.2   15:00            8.0
+// IdleBot: 4:08.4 4:08.3 4:09.1 5:11.5 4:09.8, median 4:09.1, as before.
+// At the 15:00 cap every PagerBot run now survives (phase A: 4 of 5, 0xabcd
+// over at 7:38.5); at 25:00 two survive (phase A: one) and the median end
+// moves from 22:03.2 to 24:29.5. Decisions per 10 minutes after 10:00:
+// 8.1-9.3 (phase A 7.8-9.1), still under the plan's 10-12.
+//
+// Random events ON, as the game ships them (SS_SWEEP=1, cap 25:00):
+//   pager on, PagerBot 15:32.6  3:40.2  3:39.7 12:02.9  8:33.3  median 8:33.3
+//   (phase A median 7:05.4; IdleBot and the pager-off control are unchanged:
+//   4:06.8 and 7:33.6.) PagerBot per 10 after 10:00: 9.0 and 9.8 on the two
+//   runs that got there. 0x1234 and 0xabcd still end at 3:40 to an outage.
+//
+// What ends the PagerBot runs now (traced at the 25:00 cap, events off):
+//   - 0x1234 15:22 and 0x0f0f 24:29: a page on a fleet AT THE ASG'S CAP
+//     (5 ready), so no headroom and phase A's roll. On 0x1234 the scaler,
+//     which still counts the restarting instance as serving, retires one
+//     mid-roll (5 -> 4 at 15:14) and three instances carry 67 rps: queues
+//     fill, the breaker opens, reputation 100 -> 2 in seven seconds. On
+//     0x0f0f the fleet is already saturated at 88 rps (smoothedLoad 0.54 at
+//     the cap) when the restart takes one of five out.
+//   - 0xabcd 18:40: a surge roll on 4 ready + the surge (4 instances' worth,
+//     as before the restart) when a traffic shift lifts smoothedLoad from
+//     0.28 to 0.52 in five seconds at 75 rps. The scaler boots a fifth at
+//     18:37; the breaker opens at 18:39, before it is warm.
+// So with headroom the restart no longer ends a run by itself; at the cap
+// it is still phase A's restart, and the ceiling of a five-instance fleet
+// is the next limit (unit 9's PagerBot-to-20:00 target: 3 of 5 today).
+//
+// One reading taken here, measured both ways: the surge instance does not
+// take a place under the scaler's maxInstances cap (it needs headroom to
+// boot, and then the scaler still scales its own instances to the cap,
+// so the fleet can hold max + 1 for a few seconds). Counted in the cap
+// instead, the same run ended 0x7777 at 17:38.3 and 0xabcd at 18:40.1, both
+// a fleet of 4 + surge unable to boot its fifth into a traffic shift
+// (25:00 median 18:40.1, 0x0f0f surviving instead).
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from "vitest";
@@ -102,7 +171,14 @@ import { spawnRequest } from "../../src/core/actions.js";
 import { processAutoRepair } from "../../src/core/economy.js";
 import { FAIL_REASONS } from "../../src/core/failure-reasons.js";
 import { saveGameState, loadGameState } from "../../src/persistence/save-load.js";
-import { toggleAutoscaling, refreshSatellites } from "../../src/sim/autoscaling.js";
+import {
+  instanceCount,
+  refreshSatellites,
+  toggleAutoscaling,
+  updateAutoscaling,
+  upkeepInstanceFactor,
+  warmingCount,
+} from "../../src/sim/autoscaling.js";
 import { isRoutable } from "../../src/sim/circuit-breaker.js";
 import {
   openLeakPage,
@@ -111,6 +187,7 @@ import {
   replaceNode,
   resetPager,
   restartNode,
+  restartSurges,
   updatePager,
 } from "../../src/sim/pager.js";
 import { deleteObject } from "../../src/sim/topology.js";
@@ -431,24 +508,130 @@ describe("the memory leak", () => {
 // ================================================================= the fixes
 
 describe("Restart", () => {
-  it("on an ASG fleet of 2+ rolls one instance at a time and fails nothing", () => {
-    // Three tier-3 instances at 10 rps: two carry it with room to spare.
+  // B7, the phase A finding: a fleet's rolling restart boots ONE surge
+  // instance first (maxSurge 1), rolls while it stands in for the instance
+  // that is out, and retires it. On the on-call board at 46 rps a fleet of 2
+  // sits at the ASG's survival target (smoothedLoad about 0.375, 75% of rated
+  // capacity). The old roll, one out with no surge, failed 200 requests there
+  // in its 12 s (QUEUE_FULL, then CIRCUIT_OPEN); this one must fail none.
+  it("on a fleet of 2 at the ASG's survival target: a surge instance first, nothing fails, capacity never dips", () => {
+    vi.useFakeTimers(); // failRequest fades out on a 500 ms timer
+    const { compute } = survivalWorld({ rps: 46, board: onCallBoard });
+    forceFleet(compute, 2);
+    runFor(30);
+    let mean = 0;
+    runFor(10, () => (mean += compute.smoothedLoad / 100));
+    expect(mean).toBeGreaterThan(CONFIG.autoscaling.survivalTargetUtil - 0.04);
+    expect(mean).toBeLessThan(CONFIG.autoscaling.survivalTargetUtil + 0.04);
+
+    const page = openLeakPage(compute);
+    runFor(PAGER_BOT_REACT_SEC); // PagerBot's moment, in the warning phase
+    const capBefore = compute.getEffectiveCapacity();
+    expect(capBefore).toBe(18 * 2);
+    const failuresBefore = totalFailures();
+    const upkeepBefore = upkeepInstanceFactor(compute);
+
+    expect(restartSurges(compute)).toBe(true);
+    expect(restartNode(compute)).toBe(true);
+    expect(page.rolling).toBe(true);
+    expect(page.surge).toBe(true);
+    expect(page.surgeLeft).toBe(CONFIG.autoscaling.warmupSec);
+    // The surge instance exists from the press: billed, drawn, warming.
+    expect(instanceCount(compute)).toBe(3);
+    expect(warmingCount(compute)).toBe(1);
+    expect(compute.instances).toBe(2); // not the scaler's, not in totalLoad
+    expect(upkeepInstanceFactor(compute)).toBeCloseTo(
+      upkeepBefore + CONFIG.autoscaling.instanceUpkeepFactor,
+      10
+    );
+    expect(compute.satellites).toHaveLength(2);
+    expect(compute.satellites[1].userData.warming).toBe(true);
+
+    // Frame by frame, until the page closes.
+    const caps = [];
+    const routable = [];
+    let surgeReadyAt = null;
+    let closedAt = null;
+    for (let i = 0; i < 400 && compute.page; i++) {
+      tick();
+      caps.push(compute.getEffectiveCapacity());
+      routable.push(isRoutable(compute));
+      if (surgeReadyAt === null && page.surgeLeft === 0) {
+        surgeReadyAt = (i + 1) * DT;
+        expect(warmingCount(compute)).toBe(0);
+        expect(compute.satellites.every((sat) => !sat.userData.warming)).toBe(true);
+      }
+      if (!compute.page) closedAt = (i + 1) * DT;
+    }
+    expect(page.closed).toBe("restart");
+    expect(Math.min(...caps)).toBeGreaterThanOrEqual(capBefore);
+    expect(routable.every(Boolean)).toBe(true);
+    expect(totalFailures()).toBe(failuresBefore);
+    // Boot, then one instance at a time: warmup + 2 x restartSec, on the
+    // frame it is due (0.1 s steps carry a rounding error: one frame slack).
+    const within = (t, due) => t >= due - 1e-6 && t <= due + DT + 1e-6;
+    expect(within(surgeReadyAt, CONFIG.autoscaling.warmupSec)).toBe(true);
+    expect(within(closedAt, CONFIG.autoscaling.warmupSec + 2 * LEAK.restartSec)).toBe(true);
+    // The surge instance retired with the roll.
+    expect(instanceCount(compute)).toBe(2);
+    expect(compute.satellites).toHaveLength(1);
+    expect(upkeepInstanceFactor(compute)).toBeCloseTo(upkeepBefore, 10);
+    // The leak is gone: a full leak cycle later, no OOM, no page.
+    runFor(LEAK.warningSec + LEAK.rampSec + LEAK.oomSec);
+    expect(STATE.failuresByReason[FAIL_REASONS.OOM]).toBeUndefined();
+    expect(compute.page).toBeNull();
+  }, SHORT_TIMEOUT_MS);
+
+  it("mid-failing, the leak holds where it was while the surge boots, and capacity never drops below it", () => {
     const { compute } = survivalWorld({ rps: 10, board: referenceBoardT3 });
     forceFleet(compute, 3);
+    const page = openLeakPage(compute);
+    runFor(LEAK.warningSec + LEAK.rampSec / 2);
+    expect(page.phase).toBe("failing");
+    const unitsBefore = pagerCapacityUnits(compute);
+    const capBefore = compute.getEffectiveCapacity();
+    expect(unitsBefore).toBeLessThan(3);
+    expect(restartNode(compute)).toBe(true);
+    expect(page.frozenFactor).toBeCloseTo(unitsBefore / 3, 10);
+    const units = [];
+    const caps = [];
+    runFor(CONFIG.autoscaling.warmupSec + 3 * LEAK.restartSec + 1, () => {
+      if (!compute.page) return;
+      units.push(pagerCapacityUnits(compute));
+      caps.push(compute.getEffectiveCapacity());
+    });
+    expect(compute.page).toBeNull();
+    expect(Math.min(...units)).toBeGreaterThanOrEqual(unitsBefore - 1e-9);
+    expect(Math.min(...caps)).toBeGreaterThanOrEqual(capBefore);
+    // It climbs back as fresh instances come in: the last step is 3 fresh.
+    expect(units[units.length - 1]).toBeCloseTo(3, 10);
+    expect(compute.getEffectiveCapacity()).toBe(18 * 3);
+  }, SHORT_TIMEOUT_MS);
+
+  it("at the ASG's cap there is no headroom: it rolls without a surge, one instance out at a time", () => {
+    // The fallback is the phase A roll, unchanged: five tier-3 instances at
+    // 10 rps, four carry it with room to spare, so nothing fails.
+    const { compute } = survivalWorld({ rps: 10, board: referenceBoardT3 });
+    const max = CONFIG.autoscaling.maxInstances;
+    forceFleet(compute, max);
     runFor(10);
     const page = openLeakPage(compute);
     runFor(LEAK.warningSec + LEAK.rampSec / 2); // well into the failing phase
     expect(page.phase).toBe("failing");
     const failuresBefore = totalFailures();
 
+    expect(restartSurges(compute)).toBe(false);
     expect(restartNode(compute)).toBe(true);
     expect(page.rolling).toBe(true);
+    expect(page.surge).toBe(false);
     expect(restartNode(compute)).toBe(false); // already restarting
     const routable = [];
     const units = [];
     const caps = [];
-    runFor(LEAK.restartSec * 3 + 1, () => {
+    const counts = [];
+    runFor(LEAK.restartSec * max + 1, () => {
       routable.push(isRoutable(compute));
+      counts.push(instanceCount(compute));
       if (compute.page) {
         units.push(pagerCapacityUnits(compute));
         caps.push(compute.getEffectiveCapacity());
@@ -457,26 +640,129 @@ describe("Restart", () => {
     expect(routable.every(Boolean)).toBe(true); // zero downtime
     // One instance out at a time: never more than n - 1 instances' worth,
     // in the hook and in the capacity the node actually admits work with.
-    expect(Math.max(...units)).toBeLessThanOrEqual(compute.instances - 1 + 1e-9);
+    expect(Math.max(...units)).toBeLessThanOrEqual(max - 1 + 1e-9);
     expect(Math.min(...units)).toBeGreaterThan(0);
-    expect(Math.max(...caps)).toBeLessThanOrEqual(18 * (compute.instances - 1));
+    expect(Math.max(...caps)).toBeLessThanOrEqual(18 * (max - 1));
     expect(Math.min(...caps)).toBeGreaterThan(0);
+    // Never over the cap: no instance was added.
+    expect(Math.max(...counts)).toBe(max);
     expect(compute.page).toBeNull();
     expect(totalFailures()).toBe(failuresBefore);
     expect(STATE.pager.stats.fixed).toBe(1);
     // The leak is gone: no failing phase, no crash, a minute later.
     runFor(60);
-    expect(compute.getEffectiveCapacity()).toBe(18 * compute.instances);
+    expect(compute.getEffectiveCapacity()).toBe(18 * max);
     expect(STATE.failuresByReason[FAIL_REASONS.OOM]).toBeUndefined();
   }, SHORT_TIMEOUT_MS);
+
+  it("the cap counts the scaler's own boots: four ready and one warming is no headroom", () => {
+    const { compute } = survivalWorld();
+    forceFleet(compute, CONFIG.autoscaling.maxInstances - 1);
+    openLeakPage(compute);
+    expect(restartSurges(compute)).toBe(true);
+    compute.warming.push({ remaining: 2 });
+    expect(restartSurges(compute)).toBe(false);
+  });
+
+  it("the surge instance is not the scaler's: it never blocks a scale-out, and scale-in never retires it", () => {
+    // The scaler alone (no traffic), driven by hand in survival's rules.
+    // Traced on the go/no-go board: counting the surge in the cap left a
+    // fleet of 4 + surge unable to boot its fifth when a traffic shift
+    // landed mid-restart, and the run ended (0x7777, 0xabcd).
+    const { compute } = survivalWorld();
+    const max = CONFIG.autoscaling.maxInstances;
+    forceFleet(compute, max - 1);
+    compute.asgCooldown = 0;
+    openLeakPage(compute);
+    expect(restartNode(compute)).toBe(true);
+    expect(instanceCount(compute)).toBe(max);
+    // Far over the target: the scaler boots its own last instance under the
+    // cap, and for these seconds the fleet holds one more than maxInstances.
+    compute.smoothedLoad = 1;
+    for (let i = 0; i < 20; i++) updateAutoscaling(compute, DT);
+    expect(compute.warming).toHaveLength(1);
+    expect(compute.instances + compute.warming.length).toBe(max);
+    expect(instanceCount(compute)).toBe(max + 1);
+    // ...each drawn in its own place: the ring spreads out by one slot.
+    expect(compute.satellites).toHaveLength(max);
+    const spots = new Set(
+      compute.satellites.map((sat) => `${sat.position.x.toFixed(3)},${sat.position.z.toFixed(3)}`)
+    );
+    expect(spots.size).toBe(max);
+    // Its own cap still holds: nothing more boots.
+    for (let i = 0; i < 100; i++) updateAutoscaling(compute, DT);
+    expect(compute.instances + compute.warming.length).toBe(max);
+
+    // A fleet of 2 with its surge up, and nothing to do: the scaler retires
+    // its own instances down to minInstances, and never the surge or below.
+    survivalWorld();
+    const c2 = STATE.services.find((s) => s.type === "compute");
+    forceFleet(c2, 2);
+    c2.asgCooldown = 0;
+    const page = openLeakPage(c2);
+    expect(restartNode(c2)).toBe(true);
+    for (let i = 0; i < 600; i++) {
+      c2.smoothedLoad = 0;
+      updateAutoscaling(c2, DT);
+    }
+    expect(c2.instances).toBe(CONFIG.autoscaling.minInstances);
+    expect(instanceCount(c2)).toBe(CONFIG.autoscaling.minInstances + 1);
+    // One instance and its surge: the roll goes on, the surge carrying it.
+    runFor(CONFIG.autoscaling.warmupSec + 0.5);
+    expect(page.surgeLeft).toBe(0);
+    expect(page.offline).toBe(false);
+    expect(pagerCapacityUnits(c2)).toBe(1);
+    expect(isRoutable(c2)).toBe(true);
+    runFor(LEAK.restartSec);
+    expect(c2.page).toBeNull();
+    expect(instanceCount(c2)).toBe(1);
+  });
+
+  it("the ASG switched off mid-surge: the surge instance goes, and the restart is a lone node's", () => {
+    const { compute } = survivalWorld({ rps: 5 });
+    forceFleet(compute, 2);
+    const page = openLeakPage(compute);
+    expect(restartNode(compute)).toBe(true);
+    expect(page.surge).toBe(true);
+    runFor(1);
+    expect(toggleAutoscaling(compute)).toBe(false);
+    tick();
+    expect(page.surge).toBe(false);
+    expect(page.offline).toBe(true);
+    expect(instanceCount(compute)).toBe(1);
+    expect(compute.satellites).toHaveLength(0);
+    expect(isRoutable(compute)).toBe(false);
+    runFor(LEAK.restartSec);
+    expect(compute.page).toBeNull();
+    expect(page.closed).toBe("restart");
+    expect(isRoutable(compute)).toBe(true);
+  });
+
+  it("Replace mid-roll retires the surge instance with the page", () => {
+    const { compute } = survivalWorld({ rps: 5 });
+    forceFleet(compute, 3);
+    const page = openLeakPage(compute);
+    restartNode(compute);
+    runFor(CONFIG.autoscaling.warmupSec + 1);
+    expect(page.surgeLeft).toBe(0);
+    expect(instanceCount(compute)).toBe(4);
+    expect(replaceNode(compute)).toBe(true);
+    expect(page.closed).toBe("replace");
+    expect(instanceCount(compute)).toBe(3);
+    expect(compute.satellites).toHaveLength(2);
+    expect(compute.getEffectiveCapacity()).toBe(CONFIG.services.compute.capacity * 3);
+  });
 
   it("on a lone node takes it offline for 6 s: the traffic with no other path fails", () => {
     const { compute } = survivalWorld({ rps: 10, board: referenceBoardT3 });
     runFor(10);
     const page = openLeakPage(compute);
     const failuresBefore = totalFailures();
+    expect(restartSurges(compute)).toBe(false);
     expect(restartNode(compute)).toBe(true);
     expect(page.rolling).toBe(false);
+    expect(page.surge).toBe(false); // a lone node has no fleet to surge
+    expect(instanceCount(compute)).toBe(1);
     expect(isRoutable(compute)).toBe(false);
     expect(compute.getEffectiveCapacity()).toBe(0);
     runFor(LEAK.restartSec - 0.5);
@@ -491,11 +777,16 @@ describe("Restart", () => {
   }, SHORT_TIMEOUT_MS);
 
   it("mid-crash restarts the node and clears the leak", () => {
+    // A fleet, so the crash is what decides: a crashed node is already
+    // down, so its restart is the offline one, with no surge instance.
     const { compute } = survivalWorld({ rps: 5 });
+    forceFleet(compute, 2);
     const page = openLeakPage(compute);
     runFor(LEAK.warningSec + LEAK.rampSec + 1);
     expect(page.phase).toBe("crashed");
     expect(restartNode(compute)).toBe(true);
+    expect(page.rolling).toBe(false);
+    expect(page.surge).toBe(false);
     expect(isRoutable(compute)).toBe(false);
     runFor(LEAK.restartSec + 0.5);
     expect(compute.page).toBeNull();
@@ -718,6 +1009,129 @@ describe("the leak battery: 20 rps for 120 s with pages on every phase", () => {
   }, SHORT_TIMEOUT_MS);
 });
 
+describe("the surge battery: 30 rps for 120 s with surge restarts on four fleets", () => {
+  it("every request on a node with a warming or ready surge instance ends in finishRequest, failRequest or removeRequest", () => {
+    // The cardinal invariant on the surge (B7). The on-call board plus three
+    // more tier-3 Computes behind its ALB, every one an ASG fleet; A's
+    // scaler is live, the others are held. On a fixed script:
+    //   A  fleet of 2, page at 0, Restart at 5 in the warning (surge 5-8,
+    //      roll 8-20); a new page at 25, Restart at 80 mid-failing.
+    //   B  fleet of 3, page at 0, Restart at 5, Replace at 14 mid-roll.
+    //   C  fleet of 2, page at 0, Restart at 5, its ASG switched off at 6
+    //      while the surge boots (the restart finishes as a lone node's).
+    //   D  fleet of 2, page at 0, Restart at 5, demolished at 12 mid-roll.
+    // Then traffic stops and the world must drain to nothing, with every
+    // spawned request counted exactly once (D's demolish removes what it
+    // held, counted here as removed).
+    vi.useFakeTimers(); // failRequest fades out on a 500 ms timer
+    const board = () => {
+      const nodes = onCallBoard();
+      const extra = [0, 1, 2].map(() => {
+        const x = place("compute");
+        x.upgrade();
+        x.upgrade();
+        connect(nodes.alb, x);
+        connect(x, nodes.cache);
+        connect(x, nodes.db);
+        connect(x, nodes.s3);
+        connect(x, nodes.search);
+        return x;
+      });
+      return { ...nodes, a: nodes.compute, b: extra[0], c: extra[1], d: extra[2] };
+    };
+    const { a, b, c, d } = survivalWorld({ rps: 30, board });
+    forceFleet(a, 2);
+    a.asgCooldown = 0; // A's scaler runs through its restarts
+    forceFleet(b, 3);
+    forceFleet(c, 2);
+    forceFleet(d, 2);
+
+    let spawned = 0;
+    let removed = 0;
+    const realSpawn = spawnRequest;
+    const seen = { warming: 0, rollingWithSurge: 0, asgOff: false, demolished: false };
+    const script = {
+      0: () => [a, b, c, d].forEach((x) => expect(openLeakPage(x)).not.toBeNull()),
+      5: () =>
+        [a, b, c, d].forEach((x) => {
+          expect(restartNode(x)).toBe(true);
+          expect(x.page.surge, `${x.id} surges`).toBe(true);
+        }),
+      6: () => {
+        expect(c.page.surgeLeft).toBeGreaterThan(0);
+        expect(toggleAutoscaling(c)).toBe(false);
+        seen.asgOff = true;
+      },
+      12: () => {
+        expect(d.page.surgeLeft).toBe(0);
+        expect(d.page.rolling).toBe(true);
+        removed += new Set([
+          ...d.queue,
+          ...d.processing.map((job) => job.req),
+          ...STATE.requests.filter((r) => r.target === d),
+        ]).size;
+        deleteObject(d.id);
+        seen.demolished = true;
+      },
+      14: () => {
+        expect(b.page.surgeLeft).toBe(0);
+        expect(replaceNode(b)).toBe(true);
+      },
+      25: () => expect(openLeakPage(a)).not.toBeNull(),
+      80: () => {
+        expect(a.page.phase).toBe("failing");
+        expect(restartNode(a)).toBe(true);
+      },
+    };
+    for (let i = 0; i < 1200; i++) {
+      const t = Math.round(i * DT * 10) / 10;
+      if (script[t]) script[t]();
+      // The frame, by hand, so the spawn can be counted; same order as tick().
+      STATE.elapsedGameTime += DT;
+      STATE.services.forEach((s) => s.update(DT));
+      STATE.requests.slice().forEach((r) => r.update(DT));
+      STATE.spawnTimer += DT;
+      while (STATE.spawnTimer >= 1 / STATE.currentRPS) {
+        STATE.spawnTimer -= 1 / STATE.currentRPS;
+        realSpawn();
+        spawned++;
+      }
+      STATE.reputation = Math.min(100, STATE.reputation);
+      updatePager(DT);
+      vi.advanceTimersByTime(DT * 1000);
+      for (const x of STATE.services) {
+        if (!x.page?.surge) continue;
+        if (x.page.surgeLeft > 0) seen.warming++;
+        else seen.rollingWithSurge++;
+      }
+    }
+    expect(seen.warming).toBeGreaterThan(0);
+    expect(seen.rollingWithSurge).toBeGreaterThan(0);
+    expect(seen.asgOff && seen.demolished).toBe(true);
+    expect(STATE.services).not.toContain(d);
+    // A twice and C by Restart, B by Replace; D's page was dropped.
+    expect(STATE.pager.stats.fixed).toBe(4);
+    expect(STATE.pager.pages).toEqual([]);
+    // Every surge instance retired with its page.
+    for (const x of [a, b, c]) expect(instanceCount(x)).toBe(x.instances + x.warming.length);
+
+    STATE.currentRPS = 0;
+    for (let i = 0; i < 300; i++) tick();
+    vi.advanceTimersByTime(2000);
+
+    expect(STATE.requests).toHaveLength(0);
+    for (const s of STATE.services) {
+      expect(s.queue, `${s.type} queue`).toHaveLength(0);
+      expect(s.processing, `${s.type} processing`).toHaveLength(0);
+      expect(s.incomingCount, `${s.type} incoming`).toBe(0);
+    }
+    const blocked =
+      STATE.score.maliciousBlocked / CONFIG.survival.SCORE_POINTS.MALICIOUS_BLOCKED_SCORE;
+    expect(spawned).toBeGreaterThan(3000);
+    expect(STATE.requestsProcessed + totalFailures() + blocked + removed).toBe(spawned);
+  }, SHORT_TIMEOUT_MS);
+});
+
 // ============================================================ the go/no-go
 
 // The on-call board: the reference board as a player who kept building would
@@ -828,6 +1242,11 @@ describe("GO/NO-GO: IdleBot vs PagerBot on the survival harness", () => {
     expect(idle.d10s).toEqual([]); // no idle run reaches minute ten
     expect(pager.d10s.length).toBeGreaterThanOrEqual(3);
     expect(medianOf(pager.d10s)).toBeGreaterThan(0);
+    // B7: with the surge every PagerBot run reaches 15:00 (phase A's roll,
+    // with no surge, ended 0xabcd at 7:38.5).
+    for (const r of go.pager) {
+      expect(r.endSec, `0x${r.seed.toString(16)}`).toBeGreaterThanOrEqual(15 * 60 - 1e-6);
+    }
   }, SHORT_TIMEOUT_MS);
 
   it("is deterministic: a replayed seed gives the same run", () => {

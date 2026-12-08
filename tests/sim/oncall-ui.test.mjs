@@ -8,7 +8,8 @@
 //      stack stay off; campaign and sandbox never page, whatever the URL.
 //   2. CARDS. One per open page, newest first, at most three and a line for
 //      the rest; the copy of each phase (warning, failing, crashed, and the
-//      restart); Restart's label follows the board (a fleet rolls, a lone or
+//      restart); Restart's label follows the board (a fleet rolls, at the
+//      ASG's cap with "no headroom" for a surge instance (B7), a lone or
 //      crashed node goes offline) and Replace follows the money; the buttons
 //      call the pager, and the card closes with "Fixed in {s}s".
 //   3. CHIPS under 768 px wide (and on a phone held sideways), expanding on a
@@ -344,6 +345,25 @@ describe("cards: the two fixes", () => {
         expect(cardOf(fleetPage).restartLabel.textContent).toBe("Restart · 6s offline");
     });
 
+    it("at the ASG's cap Restart says it rolls with no headroom, and keeps saying it while it runs", () => {
+        const max = CONFIG.autoscaling.maxInstances;
+        const fleet = build("compute", 0);
+        fleetOf(fleet, max - 1);
+        const page = openLeakPage(fleet);
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(card.restartLabel.textContent).toBe("Restart · rolling");
+        // The scaler boots one more: the fleet is at the cap.
+        fleet.warming.push({ remaining: 2 });
+        syncOnCallUI(0);
+        expect(card.restartLabel.textContent).toBe("Restart · rolling, no headroom");
+        expect(card.restart.getAttribute("title")).toBe("Restart · rolling, no headroom");
+        card.restart.click();
+        expect(page.surge).toBe(false);
+        expect(card.restartLabel.textContent).toBe("Restart · rolling, no headroom");
+        expect(card.body.textContent).toBe(`Compute: rolling restart, instance 1 of ${max - 1}.`);
+    });
+
     it("Replace shows its price, and is disabled with a reason without the money", () => {
         const compute = build("compute", 0);
         const page = openLeakPage(compute);
@@ -390,17 +410,44 @@ describe("cards: the two fixes", () => {
         expect(stack().hidden).toBe(true);
     });
 
-    it("a rolling restart says which instance is out", () => {
+    it("a rolling restart says it boots its surge instance, then which instance is out", () => {
         const compute = build("compute", 0);
         fleetOf(compute, 3);
         const page = openLeakPage(compute);
         syncOnCallUI();
         cardOf(page).restart.click();
         expect(page.rolling).toBe(true);
+        expect(page.surge).toBe(true);
+        const warmup = CONFIG.autoscaling.warmupSec;
+        expect(cardOf(page).body.textContent).toBe(
+            `Compute: booting a surge instance first, ready in ${warmup}s.`
+        );
+        expect(cardOf(page).restartLabel.textContent).toBe("Restart · rolling");
+        advance(warmup + 0.5);
+        syncOnCallUI(0);
         expect(cardOf(page).body.textContent).toBe("Compute: rolling restart, instance 1 of 3.");
-        advance(LEAK.restartSec + 0.5);
+        advance(LEAK.restartSec);
         syncOnCallUI(0);
         expect(cardOf(page).body.textContent).toBe("Compute: rolling restart, instance 2 of 3.");
+    });
+
+    it("a roll that loses its fleet mid-restart says it is offline", () => {
+        // The ASG switched off while the surge instance boots: the surge goes
+        // and the restart finishes as a lone node's, and the card says so.
+        const compute = build("compute", 0);
+        fleetOf(compute, 2);
+        const page = openLeakPage(compute);
+        syncOnCallUI();
+        cardOf(page).restart.click();
+        expect(page.surge).toBe(true);
+        expect(toggleAutoscaling(compute)).toBe(false);
+        advance(DT);
+        syncOnCallUI(0);
+        expect(page.offline).toBe(true);
+        expect(cardOf(page).body.textContent).toBe(
+            `Compute is restarting, offline for ${LEAK.restartSec}s more.`
+        );
+        expect(cardOf(page).restartLabel.textContent).toBe(`Restart · ${LEAK.restartSec}s offline`);
     });
 
     it("Replace calls the pager: it pays, and the card closes at once with its result", () => {

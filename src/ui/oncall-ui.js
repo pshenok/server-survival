@@ -10,7 +10,9 @@
 // capacity, the crash, the restart) and carries the two fixes:
 //   Restart   free. Its label is the truth about this board: "rolling" when
 //             restartRolls() says the restart rolls (an ASG fleet of 2+ ready
-//             instances), "{s}s offline" otherwise.
+//             instances) and restartSurges() says it boots its surge instance
+//             first, "rolling, no headroom" when the fleet is at the ASG's
+//             cap and rolls without one, "{s}s offline" otherwise.
 //   Replace   at replaceCost(), the price on the button; disabled, with the
 //             reason under it, while the money is not there.
 // Both call the pager's own functions. When a page closes as fixed the card
@@ -50,7 +52,13 @@ import { i18n } from "../i18n.js";
 // module has evaluated.
 import { NODE_LABEL_KEYS } from "./node-labels.js";
 import { isPanning, panCameraToward } from "../input/handlers.js";
-import { replaceCost, replaceNode, restartNode, restartRolls } from "../sim/pager.js";
+import {
+    replaceCost,
+    replaceNode,
+    restartNode,
+    restartRolls,
+    restartSurges,
+} from "../sim/pager.js";
 
 const MAX_CARDS = 3;
 // How long a fixed page's card shows its result line, and the fade at its
@@ -171,19 +179,33 @@ function pageCardModel(page, service) {
             body = i18n.t("oncall_leak_crashed", { type, s: Math.max(1, Math.ceil(page.left)) });
             break;
         case "restarting":
-            body = page.rolling
-                ? i18n.t("oncall_leak_rolling", {
-                      type,
-                      i: Math.min(page.rolled + 1, service.instances || 1),
-                      n: service.instances || 1,
-                  })
-                : i18n.t("oncall_leak_restarting", { type, s: Math.max(1, Math.ceil(page.left)) });
+            // A roll that lost what carried it (the ASG switched off, or the
+            // fleet shrank to one with no surge instance) is offline: say so.
+            if (page.offline) {
+                body = i18n.t("oncall_leak_restarting", { type, s: Math.max(1, Math.ceil(page.left)) });
+            } else if (page.rolling && page.surge && page.surgeLeft > 0) {
+                body = i18n.t("oncall_leak_surging", {
+                    type,
+                    s: Math.max(1, Math.ceil(page.surgeLeft)),
+                });
+            } else {
+                body = i18n.t("oncall_leak_rolling", {
+                    type,
+                    i: Math.min(page.rolled + 1, service.instances || 1),
+                    n: service.instances || 1,
+                });
+            }
             break;
         default:
             body = "";
     }
     const restarting = page.phase === "restarting";
-    const rolls = restarting ? page.rolling : restartRolls(service);
+    const rolls = restarting ? page.rolling && !page.offline : restartRolls(service);
+    const surges = restarting ? page.surge : restartSurges(service);
+    let restartLabel;
+    if (!rolls) restartLabel = i18n.t("oncall_restart_offline", { s: leak.restartSec });
+    else if (surges) restartLabel = i18n.t("oncall_restart_rolling");
+    else restartLabel = i18n.t("oncall_restart_no_headroom");
     const cost = replaceCost(service);
     const broke = STATE.money < cost;
     return {
@@ -192,9 +214,7 @@ function pageCardModel(page, service) {
         type,
         body,
         restart: {
-            label: rolls
-                ? i18n.t("oncall_restart_rolling")
-                : i18n.t("oncall_restart_offline", { s: leak.restartSec }),
+            label: restartLabel,
             disabled: restarting,
         },
         replace: {
