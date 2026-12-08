@@ -3,6 +3,7 @@
 // connections, finances, UI sync). Code moved verbatim from game.js; game.js
 // keeps thin window.x = importedX assignments in its ESM-boundary block.
 
+import { CONFIG } from "../config.js";
 import { STATE } from "../state.js";
 import { resetMetrics } from "../core/metrics.js";
 import { resetResilience } from "../sim/circuit-breaker.js";
@@ -329,7 +330,14 @@ function loadGameState(saveData = null) {
                 randomEventTimer: 0,
                 activeEvent: null,
                 eventEndTime: 0,
-                currentMilestoneIndex: 0,
+                // The RPS surge warnings this run has already shown. game.js
+                // shows one per milestone the clock passes and counts them
+                // here, so the count follows the restored clock: starting it
+                // at 0 replayed every passed "RPS SURGE" toast at once on the
+                // first frame after a load (five over the board at 10:00).
+                currentMilestoneIndex: (CONFIG.survival.rpsAcceleration?.milestones || []).filter(
+                    (m) => STATE.elapsedGameTime >= m.time
+                ).length,
                 rpsMultiplier: 1.0,
                 recentEvents: [],
                 warnings: [],
