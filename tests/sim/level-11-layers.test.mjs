@@ -17,6 +17,10 @@
 // "WAF blocks MALICIOUS hard, API Gateway throttles legitimate spikes" — is
 // true and untouched.
 //
+// #292 rewrote only the English and Ukrainian briefings. The other nine
+// locales kept "a single Firewall isn't enough" until the v3.1 release-notes
+// check found it, so the last test here walks every locale, not two.
+//
 // THIS TEST IS THE RECEIPT. If the level is ever retuned so one Firewall is
 // genuinely not enough, it goes red, and the stronger line can come back.
 // That is the intended direction: red here means the level got better.
@@ -27,6 +31,7 @@ import { EN_TRANSLATIONS } from "../../src/locales/en.js";
 import { UK_TRANSLATIONS } from "../../src/locales/uk.js";
 import { play, placeAt, svc } from "../helpers/campaign-play.mjs";
 import { createConnection } from "../../src/sim/topology.js";
+import { LOCALES, loadLocale } from "../helpers/load-globals.mjs";
 
 const SEEDS = [1, 2, 42];
 
@@ -83,5 +88,21 @@ describe("level 11 says what a single Firewall actually does", () => {
         expect(EN_TRANSLATIONS.level_11_learn).toMatch(/API Gateway/);
         expect(UK_TRANSLATIONS.level_11_learn).toMatch(/WAF/);
         expect(UK_TRANSLATIONS.level_11_learn).toMatch(/API Gateway/);
+    });
+
+    it("every locale's briefing names the Gateway as the second layer, the way its own lesson does", async () => {
+        // The pre-#292 sentence never named the API Gateway, so a locale that
+        // still says one Firewall is not enough fails here in any language.
+        // Each locale is held to its own word for the node: the one its
+        // level_11_learn already uses.
+        const GATEWAY_NAMES = ["API Gateway", "Passerelle API", "API 게이트웨이", "API गेटवे", "API 网关"];
+        expect(LOCALES).toHaveLength(11);
+        for (const locale of LOCALES) {
+            const T = await loadLocale(locale);
+            const name = GATEWAY_NAMES.find((n) => T.level_11_learn.includes(n));
+            expect(name, `${locale.code}: level_11_learn names no API Gateway`).toBeTruthy();
+            expect(T.level_11_scenario, `${locale.code}: the level 11 briefing does not name the ${name}`)
+                .toContain(name);
+        }
     });
 });

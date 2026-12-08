@@ -880,7 +880,7 @@ export const HI_TRANSLATIONS = {
     "obj_10_speedrun": "72s के अंदर पूरा करें",
     // -- Level 11: Defense in Depth --
     "level_11_title": "Defense in Depth",
-    "level_11_scenario": "DDoS की लहर आ रही है — 70% malicious traffic। अकेला Firewall काफ़ी नहीं; आपको layers में defense चाहिए।",
+    "level_11_scenario": "DDoS की लहर आ रही है — 70% malicious traffic। Firewall इसे दरवाज़े पर ही रोक देता है; API Gateway उसके नीचे की layer है, जो उन spikes को rate limit करता है जिन्हें filter नहीं परखता। Bonus के लिए दोनों चाहिए।",
     "level_11_learn": "WAF MALICIOUS को सख्ती से block करता है। API Gateway असली traffic के spikes को throttle करता है। मिलकर दोनों एक layered defense बनाते हैं।",
     "level_11_debrief": "MALICIOUS leaks failures से 5× बुरे हैं। किसी भी production system के लिए WAF पर कोई समझौता नहीं।",
     "obj_11_survive_60s": "60s टिके रहें",

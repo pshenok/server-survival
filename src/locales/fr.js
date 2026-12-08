@@ -845,7 +845,7 @@ export const FR_TRANSLATIONS = {
     "obj_10_speedrun": "Terminer en moins de 72 s",
     // -- Level 11: Defense in Depth --
     "level_11_title": "Défense en profondeur",
-    "level_11_scenario": "Une vague DDoS arrive — 70 % de trafic malveillant. Un seul Pare-feu ne suffit pas ; il vous faut une défense en couches.",
+    "level_11_scenario": "Une vague DDoS arrive — 70 % de trafic malveillant. Un Pare-feu l'arrête à l'entrée ; la Passerelle API est la couche en dessous, qui limite les pics qu'un filtre ne juge pas. Le bonus demande les deux.",
     "level_11_learn": "Le WAF bloque net le MALVEILLANT. La Passerelle API limite les pics légitimes. Ensemble, ils forment une défense en couches.",
     "level_11_debrief": "Une fuite MALVEILLANT est 5× pire qu'un échec. Le WAF n'est pas négociable pour un système en production.",
     "obj_11_survive_60s": "Survivre 60 secondes",

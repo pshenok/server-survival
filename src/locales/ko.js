@@ -845,7 +845,7 @@ export const KO_TRANSLATIONS = {
     "obj_10_speedrun": "72초 안에 클리어",
     // -- Level 11: Defense in Depth --
     "level_11_title": "심층 방어",
-    "level_11_scenario": "DDoS 파도가 몰려옵니다 — 트래픽의 70%가 악성입니다. 방화벽 하나로는 부족합니다. 방어를 겹겹이 쌓아야 합니다.",
+    "level_11_scenario": "DDoS 파도가 몰려옵니다 — 트래픽의 70%가 악성입니다. 방화벽이 입구에서 막아 냅니다. API 게이트웨이는 그 아래 계층으로, 필터가 판단하지 않는 급증을 제한합니다. 보너스는 둘 다 요구합니다.",
     "level_11_learn": "WAF는 MALICIOUS를 단호하게 차단합니다. API 게이트웨이는 정상 트래픽의 급증을 스로틀합니다. 둘이 함께 계층화된 방어를 이룹니다.",
     "level_11_debrief": "MALICIOUS 누수는 실패보다 5배 나쁩니다. 프로덕션 시스템에서 WAF는 타협의 대상이 아닙니다.",
     "obj_11_survive_60s": "60초 생존",
