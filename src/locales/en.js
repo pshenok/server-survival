@@ -1032,4 +1032,6 @@ export const EN_TRANSLATIONS = {
     "oncall_repair_now": "Repair now · ${cost}",
     "oncall_repair_slow": "Repair slowly · free · {s}s",
     "oncall_repair_no_money": "Not enough money: Repair now costs ${cost}.",
+    "oncall_late_title": "Customers found it first",
+    "oncall_late_body": "Detected {s}s late. Monitoring pages you at the warning.",
 };

@@ -3,9 +3,10 @@
 // draws only while STATE.pager.enabled in a survival run, which today means
 // the ?oncall=1 preview switch.
 //
-// CARDS. Each open page is a DOM card in #oncall-stack, the first thing in
-// the right HUD column (sticky, so it stays in view when the column scrolls):
-// at most MAX_CARDS of them, newest first, and a "+N more" line for the rest.
+// CARDS. Each open page the player has heard of (WHEN A CARD ARRIVES, below)
+// is a DOM card in #oncall-stack, the first thing in the right HUD column
+// (sticky, so it stays in view when the column scrolls): at most MAX_CARDS
+// of them, newest first, and a "+N more" line for the rest.
 // A card says what is wrong in the page's own phase and carries its two
 // fixes. A MEMORY LEAK card (the warning, the falling capacity, the crash,
 // the restart):
@@ -30,6 +31,18 @@
 // page dropped with its node (demolished) takes its card at once. The game
 // never pauses for any of this.
 //
+// WHEN A CARD ARRIVES (phase B unit 9): Monitoring decides, through the
+// pager's pageNotice(). With a Monitoring node on the board every page's
+// card arrives when the page opens, a leak's at its warning (B6). Without
+// one a leak is silent through its first warning: no card, no ring, no
+// "+N more". Its card arrives with the failures, titled "Customers found it
+// first", with a line over the body that says how late that was ("Detected
+// {s}s late. Monitoring pages you at the warning."); it keeps that title
+// while the board has no Monitoring, its result line included. Node down is
+// on the card at once either way. The rule is read every frame, so placing
+// or removing Monitoring mid-page rewrites the stack on the next one, paused
+// too: placed, a silent leak's card arrives and a late card turns into B6's.
+//
 // CHIPS. On a phone-sized screen (under 768 px wide, or 500 px tall or less,
 // the phone HUD's own rule in style.css) the stack moves to the bottom right,
 // above the toolbar, and each card collapses to a one-line chip. A tap
@@ -39,7 +52,8 @@
 // panCameraToward (src/input/handlers.js), which only pans: zoom and rotation
 // stay where the player left them. A drag-pan by the player cancels it.
 //
-// RING. A paged node wears a pulsing red ring while its page is open: a
+// RING. A paged node wears a pulsing red ring while its page is open and
+// heard of (a silent leak has none, or the ring would give it away): a
 // decorative mesh, a child of the node's mesh so it follows a drag, with
 // mesh.raycast = () => {} (three r128's Raycaster ignores .visible, and the
 // ring lies on the neighbouring tile: see tests/sim/picking.test.mjs). It is
@@ -64,6 +78,7 @@ import { NODE_LABEL_KEYS } from "./node-labels.js";
 import { isPanning, panCameraToward } from "../input/handlers.js";
 import {
     canRepairNow,
+    pageNotice,
     repairNow,
     repairNowCost,
     repairSlowly,
@@ -205,12 +220,13 @@ function setClasses(node, list) {
 
 /**
  * What a page's card says, in the current locale: { kind, phase, title,
- * type, headType, body } and one entry per button of its kind, each
+ * type, headType, late, body } and one entry per button of its kind, each
  * { label, disabled, reason } (KIND_UI): restart and replace on a leak card,
  * repairNow and repairSlow on a Node down card. `type` is the node's short
  * name; `headType` is what the chip shows beside the title ("" when the
- * title already names the node). Exported for tests; the card writes exactly
- * these strings.
+ * title already names the node); `late` is the line over the body of a page
+ * the customers found first (pageNotice), "" otherwise, and such a card's
+ * title says so. Exported for tests; the card writes exactly these strings.
  */
 function pageCardModel(page, service) {
     if (page.kind === "down") return downCardModel(page, service);
@@ -257,12 +273,15 @@ function pageCardModel(page, service) {
     else restartLabel = i18n.t("oncall_restart_no_headroom");
     const cost = replaceCost(service);
     const broke = STATE.money < cost;
+    const notice = pageNotice(page);
+    const late = !!notice?.late;
     return {
         kind: "leak",
         phase: page.phase,
-        title: i18n.t("oncall_leak_title"),
+        title: late ? i18n.t("oncall_late_title") : i18n.t("oncall_leak_title"),
         type,
         headType: type,
+        late: late ? i18n.t("oncall_late_body", { s: notice.lateSec }) : "",
         body,
         restart: {
             label: restartLabel,
@@ -294,6 +313,7 @@ function downCardModel(page, service) {
         title: i18n.t("oncall_down_title", { type }),
         type,
         headType: "",
+        late: "", // a dead node is loud: heard at once, Monitoring or not
         body,
         repairNow: {
             label: i18n.t("oncall_repair_now", { cost }),
@@ -308,10 +328,11 @@ function downCardModel(page, service) {
     };
 }
 
-// The title a page's card keeps once it is fixed.
-function pageTitle(page, service) {
+// The title a page's card keeps once it is fixed: a leak the customers found
+// first keeps its late title (`late`, from the card's last open frame).
+function pageTitle(page, service, late) {
     if (page.kind === "down") return i18n.t("oncall_down_title", { type: shortName(service) });
-    return i18n.t("oncall_leak_title");
+    return late ? i18n.t("oncall_late_title") : i18n.t("oncall_leak_title");
 }
 
 // ------------------------------------------------------------------ cards
@@ -336,6 +357,8 @@ function createCard(page) {
     );
 
     const detail = el("div", "oc-detail");
+    const late = el("p", "oc-late");
+    late.hidden = true;
     const body = el("p", "oc-body");
     const actions = el("div", "oc-actions");
     const reason = el("p", "oc-reason");
@@ -347,10 +370,12 @@ function createCard(page) {
         head,
         title,
         type,
+        late,
         body,
         reason,
         buttons: [],
         open: false,
+        wasLate: false, // the last open frame's late title, for the result line
         done: false,
         doneLeft: 0,
     };
@@ -372,7 +397,7 @@ function createCard(page) {
         rec[`${spec.key}Label`] = label;
         rec.buttons.push({ key: spec.key, el: btn, label });
     }
-    detail.append(body, actions, reason);
+    detail.append(late, body, actions, reason);
     root.append(head, detail);
 
     root.addEventListener("click", (e) => {
@@ -400,11 +425,15 @@ function writeOpenCard(rec, service, compact) {
         "oc-card",
         `oc-kind-${m.kind}`,
         `oc-phase-${m.phase}`,
+        m.late && "oc-late",
         compact && "oc-chip",
         compact && rec.open && "oc-open",
     ]);
     setText(rec.title, m.title);
     setText(rec.type, m.headType);
+    setText(rec.late, m.late);
+    rec.late.hidden = !m.late;
+    rec.wasLate = !!m.late;
     setAttr(rec.head, "title", i18n.t("oncall_show_node", { type: m.type }));
     setAttr(rec.head, "aria-expanded", String(!compact || rec.open));
     setText(rec.body, m.body);
@@ -433,8 +462,9 @@ function writeDoneCard(rec, compact) {
         compact && "oc-chip",
         rec.doneLeft <= LEAVE_SEC && "oc-leaving",
     ]);
-    setText(rec.title, pageTitle(page, service));
+    setText(rec.title, pageTitle(page, service, rec.wasLate));
     setText(rec.type, page.kind === "down" ? "" : shortName(service));
+    rec.late.hidden = true;
     setText(rec.body, i18n.t("oncall_fixed", { s: fixSec }));
     for (const b of rec.buttons) b.el.disabled = true;
     rec.reason.hidden = true;
@@ -533,15 +563,20 @@ function syncOnCallUI(dt = 1) {
     const compact = isCompactViewport();
     const step = Math.max(0, dt);
 
-    const open = STATE.pager.pages.filter((p) => serviceById(p.serviceId));
+    // The open pages the player has heard of (pageNotice: Monitoring
+    // decides). A silent one has no card, no ring and no place in "+N more".
+    const open = STATE.pager.pages.filter((p) => serviceById(p.serviceId) && pageNotice(p));
     const openIds = new Set(open.map((p) => p.id));
 
     // Pages that left STATE.pager.pages: fixed ones show their result line
-    // for a moment; a dropped one (its node demolished) goes at once.
+    // for a moment; a dropped one (its node demolished) goes at once, and so
+    // does the card of a page still open that went silent (Monitoring
+    // removed during a leak's first warning).
     for (const rec of [...cards.values()]) {
         if (openIds.has(rec.page.id)) continue;
         if (!rec.done) {
-            // Fixed: "restart", "replace" or "repair"; "dropped" with its node.
+            // Fixed: "restart", "replace" or "repair"; "dropped" with its
+            // node; no `closed` at all while it is still open.
             const fixed = !!rec.page.closed && rec.page.closed !== "dropped";
             if (!fixed) {
                 removeCard(rec);

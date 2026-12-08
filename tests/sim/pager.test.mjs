@@ -52,6 +52,19 @@
 //   - the cardinal invariant extended to down nodes (a battery, and the
 //     tick-nodes' own backlogs); never failOrPark, so a DLQ catches nothing
 //   - Classic: no page, and SERVICE_OUTAGE as it was
+//
+// And from B9's (Monitoring decides when you hear about it), the sim half;
+// the cards are in tests/sim/oncall-ui.test.mjs:
+//   - pageNotice(): without Monitoring a leak is silent through its first
+//     warning, then heard late (by the warning's length) in every phase;
+//     with Monitoring on time; Node down at once either way; a Monitoring
+//     node knocked out or demolished hears nothing
+//   - the page runs exactly the same with or without Monitoring (phases,
+//     capacity, failures, frame by frame)
+// PagerBot reads STATE.pager itself, so it hears every page when it opens,
+// as a player with Monitoring would. The on-call board has no Monitoring
+// node: a player there sees a leak 45 s later than PagerBot answers it. The
+// tables below are unchanged by B9 (it changes no sim code).
 // The go/no-go below is the LEAK's measurement, so it runs leak-only
 // (leakOnly(): mix.down 0, the same draws as before Node down existed) and
 // its tables stand. Node down's own numbers are the B8 table after them.
@@ -242,6 +255,7 @@ import {
   canRepairNow,
   openDownPage,
   openLeakPage,
+  pageNotice,
   pagerCapacityUnits,
   repairNow,
   repairNowCost,
@@ -1676,6 +1690,76 @@ describe("Classic is untouched by Node down", () => {
     expect(target).toBeDefined();
     expect(target.page ?? null).toBeNull();
     expect(STATE.resilience.outages).toBe(outages + 1);
+  });
+});
+
+// ======================================================= B9: pageNotice
+
+describe("B9: pageNotice, when the player hears of a page", () => {
+  const ON_TIME = { late: false, lateSec: 0 };
+  const LATE = { late: true, lateSec: LEAK.warningSec };
+
+  it("without Monitoring a leak is silent through its first warning, then heard late in every phase", () => {
+    const { compute } = survivalWorld();
+    const page = openLeakPage(compute);
+    const seen = [];
+    for (let t = 0; t < LEAK.warningSec + LEAK.rampSec + LEAK.oomSec + 10; t += DT) {
+      seen.push([page.phase, page.crashes, pageNotice(page)]);
+      tick();
+    }
+    const firstWarning = seen.filter(([phase, crashes]) => phase === "warning" && crashes === 0);
+    expect(firstWarning.length).toBeGreaterThan(400);
+    expect(firstWarning.every(([, , n]) => n === null)).toBe(true);
+    const after = seen.slice(firstWarning.length);
+    expect(new Set(after.map(([phase]) => phase))).toEqual(new Set(["failing", "crashed", "warning"]));
+    expect(after.every(([, , n]) => n?.late === true && n.lateSec === LEAK.warningSec)).toBe(true);
+    // A restart under way is heard, late.
+    restartNode(compute);
+    expect(pageNotice(page)).toEqual(LATE);
+  });
+
+  it("with Monitoring every phase is heard on time; Node down is heard at once either way", () => {
+    const { compute, db } = survivalWorld();
+    const leak = openLeakPage(compute);
+    const down = openDownPage(db);
+    expect(pageNotice(leak)).toBeNull();
+    expect(pageNotice(down)).toEqual(ON_TIME);
+    const monitor = place("monitor");
+    expect(pageNotice(leak)).toEqual(ON_TIME);
+    runFor(LEAK.warningSec + 1);
+    expect(leak.phase).toBe("failing");
+    expect(pageNotice(leak)).toEqual(ON_TIME);
+    // Knocked out or gone, it hears nothing: hasMonitoring()'s own rule.
+    monitor.isDisabled = true;
+    expect(pageNotice(leak)).toEqual(LATE);
+    expect(pageNotice(down)).toEqual(ON_TIME);
+    monitor.isDisabled = false;
+    deleteObject(monitor.id);
+    expect(pageNotice(leak)).toEqual(LATE);
+    expect(pageNotice(null)).toBeNull();
+  });
+
+  it("the page runs the same with or without Monitoring: same phases, capacity and failures", () => {
+    function run(withMonitor) {
+      const { compute } = survivalWorld({ seed: 0xabcd, rps: 8, board: referenceBoardT3 });
+      // Placed in both runs (a node's id is a Math.random draw), knocked
+      // out in one: the two runs share every draw.
+      const monitor = place("monitor");
+      monitor.isDisabled = !withMonitor;
+      const page = openLeakPage(compute);
+      expect(pageNotice(page)).toEqual(withMonitor ? ON_TIME : null);
+      const trace = [];
+      runFor(LEAK.warningSec + LEAK.rampSec + LEAK.oomSec + 5, () =>
+        trace.push(`${page.phase} ${compute.getEffectiveCapacity().toFixed(3)}`)
+      );
+      return { trace, failed: totalFailures(), crashes: STATE.pager.stats.crashes };
+    }
+    vi.useFakeTimers();
+    const without = run(false);
+    const withMonitor = run(true);
+    expect(without.crashes).toBe(1);
+    expect(without.failed).toBeGreaterThan(0);
+    expect(withMonitor).toEqual(without);
   });
 });
 

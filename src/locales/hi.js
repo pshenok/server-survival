@@ -1066,4 +1066,6 @@ export const HI_TRANSLATIONS = {
     "oncall_repair_now": "अभी रिपेयर · ${cost}",
     "oncall_repair_slow": "धीरे रिपेयर · मुफ़्त · {s}s",
     "oncall_repair_no_money": "पैसे कम हैं: अभी रिपेयर में ${cost} लगेंगे।",
+    "oncall_late_title": "ग्राहकों ने पहले पकड़ा",
+    "oncall_late_body": "{s}s देर से पता चला। Monitoring आपको चेतावनी पर ही पेज करता है।",
 };

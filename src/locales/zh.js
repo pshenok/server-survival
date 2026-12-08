@@ -1031,4 +1031,6 @@ export const ZH_TRANSLATIONS = {
     "oncall_repair_now": "立即修复 · ${cost}",
     "oncall_repair_slow": "慢速修复 · 免费 · {s} 秒",
     "oncall_repair_no_money": "资金不足：立即修复需要 ${cost}。",
+    "oncall_late_title": "客户先发现了",
+    "oncall_late_body": "晚了 {s} 秒才发现。Monitoring 会在预警阶段就呼叫你。",
 };
