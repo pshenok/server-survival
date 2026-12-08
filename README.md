@@ -22,7 +22,7 @@ Learn cloud by playing:
 Every mechanic is a real cloud concept in miniature:
 
 - **Observability** — place a Monitoring node to unlock a live metrics dashboard (RPS, error rate, latency sparklines) and alerts. Level 15 makes you fly blind without it first.
-- **Auto-scaling & cold start** — Compute fleets scale out at 70% utilization and back in at 30%, but new instances need warmup time (Containers even more so). In Survival a fleet reads its load averaged over the last few seconds instead, measured against its rated capacity: it boots an instance at 75%, so the new one is warm before requests start dropping at 90%, and retires one only when the fleet left behind would still sit under 40%.
+- **Auto-scaling & cold start** — Compute fleets scale out at 70% utilization and back in at 30%, but new instances need warmup time (Containers even more so). In Survival a fleet reads its load averaged over the last few seconds instead, measured against its rated capacity: it boots an instance at 75%, before requests start dropping at 90%, and retires one only when the fleet left behind would still sit under 40%.
 - **Queue-depth scaling** — a queue-fed fleet scales on queue pressure, not just CPU, so backlogs trigger scale-out.
 - **Circuit breaking & retries** — overloaded downstreams trip a breaker (50% error rate over a rolling window), traffic is retried with backoff, and SPOFs get flagged.
 - **Multi-region failover** — GeoDNS splits traffic across regional stacks; region-outage events show why one region is never enough.

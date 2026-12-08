@@ -62,7 +62,7 @@ describe("the README's numbers are the game's numbers", () => {
 
     it("describes survival's autoscaling on the smoothed load (#74 step 5)", () => {
         const m = claim(
-            /it boots an instance at (\d+)%, so the new one is warm before requests start dropping at (\d+)%, and retires one only when the fleet left behind would still sit under (\d+)%/,
+            /it boots an instance at (\d+)%, before requests start dropping at (\d+)%, and retires one only when the fleet left behind would still sit under (\d+)%/,
             "survival autoscaling"
         );
         const { survivalTargetUtil, survivalScaleInUtil } = CONFIG.autoscaling;
