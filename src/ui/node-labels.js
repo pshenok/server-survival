@@ -35,7 +35,9 @@
 //      per tile, 1 at 14). At 375 px wide a tile is about 17 px at zoom 1.
 //   2. Declutter. Plates are placed in priority order (selected nodes, then
 //      the Internet, then build order), and one whose screen rectangle would
-//      overlap a plate already placed fades out until there is room again.
+//      overlap a plate already placed, or another node's body, fades out
+//      until there is room again. A plate over a neighbour's mesh would hide
+//      it and read as its name.
 // The fade eases over about a tenth of a second, so a plate that loses its
 // room while a node is dragged past it dims instead of popping.
 
@@ -97,6 +99,15 @@ const DROP_UNITS = 1.8;
 const INTERNET_TOP_Y = 0.5;
 // Breathing room between two plates, in CSS px, when decluttering.
 const GAP_PX = 3;
+// A node's body for the declutter, in world units: the disc it stands on and
+// how high it rises. Most meshes fit inside it (the SQL DB's radius-2 hexagon
+// pokes out a little), which is the part a plate must not hide.
+const BODY_RADIUS = 1.6;
+const BODY_TOP_Y = 2.5;
+// A plate may graze a neighbour's body (on a desktop a plate under one node
+// often touches the top of the next), but one that covers more than this
+// share of it hides the neighbour, as a phone at default zoom showed.
+const BODY_COVER_MAX = 0.3;
 // Zoom fade, in CSS px per tile (CONFIG.tileSize world units).
 const FADE_FROM_TILE_PX = 9;
 const FADE_TO_TILE_PX = 14;
@@ -157,6 +168,14 @@ function rectsOverlap(a, b, gap = GAP_PX) {
         a.y < b.y + b.h + gap &&
         b.y < a.y + a.h + gap
     );
+}
+
+// Share of rectangle b's area that rectangle a covers, 0..1.
+function coverShare(a, b) {
+    const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    if (w <= 0 || h <= 0 || b.w <= 0 || b.h <= 0) return 0;
+    return (w * h) / (b.w * b.h);
 }
 
 // Greedy declutter over screen rectangles ({x, y, w, h}, CSS px) given in
@@ -300,6 +319,24 @@ function measureView() {
     };
 }
 
+// Screen box of a node's body (BODY_RADIUS, BODY_TOP_Y): the bounding box of
+// its base disc's four extreme points and its top.
+function bodyRect(view, node) {
+    const { x, z } = node.position;
+    const pts = [
+        view.project(x - BODY_RADIUS, 0, z),
+        view.project(x + BODY_RADIUS, 0, z),
+        view.project(x, 0, z - BODY_RADIUS),
+        view.project(x, 0, z + BODY_RADIUS),
+        view.project(x, BODY_TOP_Y, z),
+    ];
+    const xs = pts.map((p) => p.x);
+    const ys = pts.map((p) => p.y);
+    const left = Math.min(...xs);
+    const top = Math.min(...ys);
+    return { x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top };
+}
+
 // Selected nodes first (the one the player is looking at keeps its name),
 // then the Internet, then build order. Stable, so plates do not trade places
 // from one frame to the next.
@@ -333,6 +370,13 @@ function syncNodeLabels(dt = 1, opts = {}) {
     const size = sizeScale(tilePx);
     const ease = Math.min(1, Math.max(0, dt) * EASE_PER_SEC);
     const kept = [];
+    // Every other node's body is taken space too: a plate hanging over the
+    // next node's mesh would read as that node's name. The Internet slab is
+    // left out; its own plate already claims the middle of it.
+    const bodies =
+        fade > 0
+            ? nodes.filter((n) => !isInternet(n)).map((n) => ({ id: n.id, rect: bodyRect(view, n) }))
+            : [];
 
     for (const node of priorityOrder(nodes)) {
         const rec = labels.get(node.id) || createLabel(node);
@@ -356,7 +400,8 @@ function syncNodeLabels(dt = 1, opts = {}) {
 
         let target = fade;
         if (fade > 0) {
-            if (kept.some((k) => rectsOverlap(rect, k))) target = 0;
+            const onBody = bodies.some((b) => b.id !== node.id && coverShare(rect, b.rect) > BODY_COVER_MAX);
+            if (onBody || kept.some((k) => rectsOverlap(rect, k))) target = 0;
             else kept.push(rect);
         }
         rec.rect = rect;

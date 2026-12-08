@@ -374,6 +374,25 @@ describe("no overlap", () => {
         }
     });
 
+    // The 375x812 headless check caught this: "Compute T3" hung over the Cache
+    // on the tile below and read as the Cache's name.
+    it("a plate that would hang over the next node's body gives way to that node", () => {
+        const real = { w: window.innerWidth, h: window.innerHeight };
+        try {
+            const view = phoneView();
+            const compute = build("compute", 0, 0);
+            const cache = build("cache", 0, CONFIG.tileSize);
+            syncNodeLabels(1, { view });
+            expect(labelOf(compute).target, "the plate would cover the Cache").toBe(0);
+            expect(labelOf(compute).sprite.visible).toBe(false);
+            expect(labelOf(cache).target, "the Cache keeps its own name").toBe(1);
+        } finally {
+            Object.defineProperty(globalThis.window, "innerWidth", { value: real.w, configurable: true });
+            Object.defineProperty(globalThis.window, "innerHeight", { value: real.h, configurable: true });
+            applyCameraFrustum();
+        }
+    });
+
     it("on a roomy board every plate shows", () => {
         ["waf", "alb", "compute", "cache", "db"].forEach((t, i) => build(t, i * 12));
         syncNodeLabels();
