@@ -214,6 +214,19 @@
 //     knocked out or absent, nothing; re-measured (the C6 heads-up table
 //     below), and B10's, B11's and C1's pins rewritten to it
 //
+// And from C7's (phase C unit 7: the 20:00 gate, decision 2; no product
+// code), at the bottom of the file:
+//   - THE GATE: ScriptBot, from $500 on the on-call board under the shipped
+//     rules (both page kinds, the unlock schedule, the 2x burst and its
+//     heads-up, the runbook), reaches 20:00 on at least 4 of the 5 seeds, and
+//     ScriptIdle, the same script with nobody answering, ends before 15:00 on
+//     all 5. It reads C1's runs (c1Arms: one set of runs for the file), and
+//     pins the rules it was measured under and the bursts each run met
+//   - B11's density on ScriptBot's board, 10:00-20:00, recorded and pinned
+//   - beyond the gate's five seeds (SS_SWEEP=1, and an it.todo carrying the
+//     numbers): the other three SEEDS and 16 more, and ScriptBot answering
+//     at 15 s (the C7 table below)
+//
 // ---------------------------------------------------------------------------
 // GO/NO-GO, measured 2026-12-08 on the survival-run harness (real resetGame,
 // animate()'s frame order, dt 0.1, Math.random pinned per seed), the first 5
@@ -1137,6 +1150,104 @@
 // B10 PagerBot runs 17.6 (5 reach it, two full windows), ScriptBot 11.0
 // (five full windows of 10, 8, 11, 11 and 13; 13.0 at 2x without it).
 // ---------------------------------------------------------------------------
+// C7, THE 20:00 GATE, measured 2026-12-08 (same harness, board, seeds and
+// CONFIG numbers as every table above; no product code changed, nothing
+// tuned). The gate, decision 2 of ../2026-12-08-on-call-phase-c/DIRECTION.md:
+// ScriptBot, from $500 on the on-call board under the shipped rules (both
+// page kinds 1:1, the unlock schedule, the 2x burst landing 30 s after its
+// roll, the runbook), reaches 20:00 on at least 4 of 5 seeds, and ScriptIdle,
+// the same script with nobody answering, ends before 15:00 on all 5. The
+// runs are C1's (the C6 heads-up table above has them):
+//
+//   seed    ScriptBot  minRep  bursts met (start)       decisions 10:00-20:00            ScriptIdle
+//   0x5eed  20:00.0    58.8    none                     10 (5 now, 4 slowly, 1 Replace)    6:22.0
+//   0x1234  20:00.0    71.4    1:30.1 10:00.0            8 (5 now, 3 slowly)               7:43.6
+//   0xabcd  20:00.0    73.6    3:00.1 13:30.0           11 (7 now, 3 slowly, 1 Replace)    5:21.8
+//   0x0f0f  20:00.0    77.1    1:00.0 7:30.0 11:00.0    11 (8 now, 3 slowly)               7:25.6
+//                              14:30.0 18:00.1
+//   0x7777  20:00.0    83.7    4:00.1 5:30.0 7:00.0     13 (10 now, 3 slowly)              5:45.4
+//                              9:00.0 13:00.0
+//   median  20:00.0                                     11                                 6:22.0
+//
+// THE GATE IS MET as written: ScriptBot 5/5 (it needs 4), ScriptIdle 5/5
+// before 15:00. DIRECTION predicted both ("at least 4/5 with 2x bursts";
+// ScriptIdle "5/5 before 15:00, if its rows agree": its rows agree at every
+// unit of phase C). The gate's own test passes on it; it is not a todo.
+// No leak reached its crash, ScriptBot answered Node down 51 times in the
+// windows (35 Repair now, 16 Repair slowly), and the money never ran short
+// (lowest $101-264, right after a build; the builds land as in the C1 table).
+// 0x5eed met no burst at all: its one roll, at 19:30.0, lands at the cap
+// (the heads-up holds a roll a check longer, C6), so its pass says nothing
+// about the burst. The five met 6 bursts after 10:00 and rode out all 6.
+//
+// B11'S DENSITY ON SCRIPTBOT'S BOARD (the gate's runs; decisions per 10
+// minutes, 10:00-20:00, every window whole): 10, 8, 11, 11 and 13, median
+// 11, inside DIRECTION's 10-12 with the runbook. Of the 53 decisions 51
+// answer Node down (35 Repair now, 16 Repair slowly) and 2 Replace a leak the
+// runbook held (a fleet at the cap, x5, on 0x5eed; a fleet of one on 0xabcd).
+// The runbook took the other 32 leaks of the windows (6, 10, 6, 7, 3). Pages
+// that opened in the windows: 34 leaks, 52 Node down. So after 10:00 the
+// player's pages are Node down, two in three of them a Repair now on a node
+// this board still has one of (the WAF, CDN, Cache, Database, S3, Search):
+// the "chore by run 3" open risk of DIRECTION.md is about this card. (C5's
+// schedule's ask on this board, RunbookPagerBot with no traffic, is 9.)
+//
+// BEYOND THE GATE'S FIVE SEEDS, A FINDING (SS_SWEEP=1, the same runs on
+// other seeds; .investigations/2026-12-08-on-call-phase-c/U19/sweep-c7.txt,
+// traces in trace-ends.txt there). The 5/5 is the five seeds', not a rate:
+//   ScriptBot, the other 3 SEEDS     0xbeef 6:20.3  0xc0de 6:19.2  0x2468 11:07.1     0/3
+//   ScriptBot, 16 more seeds (drawn once from mulberry32(0xc7c7), not picked):
+//     0x93ea 20:00.0  0x76c6 20:00.0  0xf567 13:11.3  0xee61 20:00.0
+//     0x0b18 14:07.6  0xeb19 20:00.0  0x4632 20:00.0  0xea2a 16:32.8
+//     0x836d  8:33.8  0x50a9 14:07.3  0xf148 20:00.0  0x0688 15:20.6
+//     0x4423 12:06.3  0x2873 20:00.0  0x4f76 12:06.3  0xd4a1 16:22.9          7/16, median 16:27.9
+//   ScriptIdle, the same 19          all end before 15:00 (5:09.3-10:40.1)
+// Over the 24 seeds ScriptBot reaches 20:00 on 12; outside the gate's five on
+// 7 of 19. What ends the other 12 (no leak reached its crash in any):
+//   - 9 INSIDE A 2x BURST, 3.8-20.6 s into it: 0xbeef and 0xc0de at 6:00.0,
+//     0x836d at 8:30.0, 0x2468 at 11:00.0, 0x4423 and 0x4f76 at 12:00.0,
+//     0x0b18 and 0x50a9 at 14:00.0, 0x0688 at 15:00.0. Traced on 0xbeef: both
+//     Computes scaled in to one instance each at the quiet load (28 rps, load
+//     0.22), the burst doubles it, an API Heavy shift lands 12 s in, both
+//     queues fill, and both breakers open 18.5-19 s into the burst, as the
+//     scaler's second instances arrive. Three of the nine had one of a pair
+//     (a Compute on 0x836d, an ALB on 0x0b18 and 0x0688) on the free repair
+//     ScriptBot chose for it. C6's finding: the burst and a traffic shift
+//     together outrun the scaler on fleets that scaled in to the quiet load.
+//     Over the 24 seeds ScriptBot rode out 17 of the 23 bursts it met after
+//     10:00; 6 ended the run.
+//   - 3 WITH NO BURST, to the rule's own free repair (C3's 0xabcd finding):
+//     Node down on a Compute and the Database at once (0xf567 13:00.1, 0xea2a
+//     16:23.7, 0xd4a1 16:13.2); 5 s later ScriptBot repairs the Database in
+//     place and, the other Compute counting as spare, Repairs the Compute
+//     slowly, which pulls it; the spare (a fleet of 2-3) takes a traffic
+//     shift alone (Write Flood, Full-Text Flood, Search Storm; 62-70 rps), its
+//     breaker opens and the run is over 3.8-5.3 s after the pull.
+// And ScriptBot answering at 15 s (inside the 20 s warning) on the 8 SEEDS:
+// 12:05.3 18:39.1 20:00.0 8:09.6 16:35.7 6:20.3 6:19.2 15:18.3, 1/8 (1/5 on the
+// gate's). Every end is a burst (6) or a Compute pulled by its free repair
+// (0x2468); none is a node left to its pull, so the warning holds at 15 s.
+// The later answers move every draw from the first page on, so this is not
+// read as the 15 s answer failing; it is one more draw of the same rate.
+// So the gate KP set before On Call becomes the Survival default is met on
+// the seeds every table uses, while a competent player on a fresh seed
+// reaches 20:00 about half the time (12 of 24), ended mostly by the 2x burst
+// on top of a traffic shift. The it.todo below carries the numbers. Nothing
+// was tuned and the gate was not changed: that is a decision for KP.
+//
+// THE TWO-CARD PHONE CHECK (headless, 375x812, ?oncall=1; U19/u19-check.mjs,
+// its report and PNGs): Node down on the WAF and the Database opened on the
+// same frame, on the on-call front with Monitoring and the runbook bought (its
+// "on" line in the stack). Answered by finger taps on the real Repair now
+// buttons, after checking each was inside the viewport and the element on top
+// where the finger lands (no scroll): one card at a time at 4.5 s and 11.4 s
+// (the second card reading "2 of 3. Pulled from rotation in 9s."), and both
+// cards opened first, then answered at 1.4 s and 1.7 s (the stack 405 px
+// tall over the toolbar, nothing scrolled). Both nodes never left rotation (a
+// 50 ms sampler), no outage was counted, the cards closed "Fixed in 10s" and
+// "16s" (and 7s and 6s), and there were no console errors; a tab without the
+// switch shows no stack.
+// ---------------------------------------------------------------------------
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from "vitest";
 import { STATE, CONFIG, resetWorld, place, connect } from "../helpers/sim-world.mjs";
@@ -1160,6 +1271,7 @@ import {
   ScriptBot,
   ScriptIdle,
   makePagerBot,
+  makeScriptBot,
   onCallBoard,
   redundantOnCallBoard,
   SURVIVAL_DT,
@@ -3743,10 +3855,12 @@ function withMix(mix, fn) {
 // B11 adds `capSec` and two records: every page that opened ({ t, kind }),
 // and every restart the Auto-restart runbook started ({ t, type, rolling }).
 // C5 adds every leak page the runbook held ({ t, type, instances, phase },
-// the frame it held it) and the held leaks open at the end.
+// the frame it held it) and the held leaks open at the end. C7 adds the
+// second each burst started (`bursts`).
 function playOnCall({ bot, seed, board = onCallBoard, events = true, mix = null, capSec = B10_CAP_SEC }) {
   const fired = new Set();
   let burstAt = -Infinity;
+  const bursts = [];
   let last = null;
   const opens = [];
   const runbookActs = [];
@@ -3767,7 +3881,10 @@ function playOnCall({ bot, seed, board = onCallBoard, events = true, mix = null,
           const ev = state.intervention?.activeEvent || null;
           if (ev && ev !== last) {
             fired.add(ev);
-            if (ev === "TRAFFIC_BURST") burstAt = state.elapsedGameTime;
+            if (ev === "TRAFFIC_BURST") {
+              burstAt = state.elapsedGameTime;
+              bursts.push(burstAt);
+            }
           }
           last = ev;
           for (const p of state.pager.pages) {
@@ -3815,6 +3932,7 @@ function playOnCall({ bot, seed, board = onCallBoard, events = true, mix = null,
     fired: [...fired],
     downs,
     burstAt,
+    bursts,
     eventAtEnd: last,
     opens,
     runbookActs,
@@ -4875,11 +4993,19 @@ function c1Summarize(label, runs) {
   );
 }
 
+// C1's two arms, ScriptBot and ScriptIdle, played once for the file: C1 pins
+// them, and C7's 20:00 gate reads the same runs (the gate is these runs, so
+// it costs the suite no time of its own).
+const c1 = {};
+function c1Arms() {
+  c1.script ??= GO_SEEDS.map((seed) => playOnCall({ bot: ScriptBot, seed }));
+  c1.idle ??= GO_SEEDS.map((seed) => playOnCall({ bot: ScriptIdle, seed }));
+  return c1;
+}
+
 describe("C1: the phase C baseline, ScriptBot and ScriptIdle on today's rules (B10's conditions)", () => {
-  const c1 = {};
   beforeAll(() => {
-    c1.script = GO_SEEDS.map((seed) => playOnCall({ bot: ScriptBot, seed }));
-    c1.idle = GO_SEEDS.map((seed) => playOnCall({ bot: ScriptIdle, seed }));
+    c1Arms();
   }, B10_TIMEOUT_MS);
 
   it("the money: $500 and the income pay for the whole script by 3:04.3 on every seed", () => {
@@ -5468,4 +5594,152 @@ describe("C6: TRAFFIC_BURST is 2x for 30 s in On Call, 3x everywhere else, with 
       expect(text, code).toContain("{s}");
     }
   });
+});
+
+// ========================== C7: the 20:00 gate (decision 2), ScriptBot's runs
+
+// The rules the gate was measured under (the C7 table at the top): On Call as
+// the preview ships it. A change to any of them re-measures the gate.
+const C7_RULES = {
+  startBudget: 500,
+  randomEvents: true,
+  randomEventTypes: ["TRAFFIC_BURST"],
+  burstMultiplier: 2,
+  burstHeadsUpSec: 30,
+  mix: { leak: 1, down: 1 },
+  unlockSec: 180,
+  downUnlockSec: 300,
+  twoAtOnceSec: 600,
+  downWarningSec: 20,
+  leakWarningSec: 45,
+  runbookCost: 200,
+};
+const C7_NEEDED = 4; // of the 5 seeds (DIRECTION.md, "The competent player")
+// The bursts each ScriptBot run met, by when they started (recorded).
+const C7_BURSTS = [
+  [],
+  ["1:30.1", "10:00.0"],
+  ["3:00.1", "13:30.0"],
+  ["1:00.0", "7:30.0", "11:00.0", "14:30.0", "18:00.1"],
+  ["4:00.1", "5:30.0", "7:00.0", "9:00.0", "13:00.0"],
+];
+// B11's density on ScriptBot's board, 10:00-20:00, recorded (the C7 table).
+const C7_DECISIONS = [10, 8, 11, 11, 13];
+const C7_RUNBOOK_ACTS = [6, 10, 6, 7, 3];
+const C7_WINDOW_PAGES = { leaks: [7, 10, 7, 7, 3], downs: [9, 8, 9, 11, 15] };
+const C7_KINDS = { "repair-now": 35, "repair-slow": 16, replace: 2 };
+// 16 seeds beyond SEEDS for the SS_SWEEP rows, drawn once from
+// mulberry32(0xc7c7) (Math.floor(x * 0x10000)), not picked.
+const C7_MORE_SEEDS = [
+  0x93ea, 0x76c6, 0xf567, 0xee61, 0x0b18, 0xeb19, 0x4632, 0xea2a,
+  0x836d, 0x50a9, 0xf148, 0x0688, 0x4423, 0x2873, 0x4f76, 0xd4a1,
+];
+
+describe("C7: the 20:00 gate, ScriptBot from $500 on the on-call board under the shipped rules", () => {
+  beforeAll(() => {
+    c1Arms();
+  }, B10_TIMEOUT_MS);
+
+  it("is measured under the shipped rules: both page kinds, the 2x burst with its heads-up, the runbook, $500", () => {
+    expect({
+      startBudget: CONFIG.survival.startBudget,
+      randomEvents: CONFIG.survival.randomEvents.enabled,
+      randomEventTypes: CONFIG.pager.randomEventTypes,
+      burstMultiplier: CONFIG.pager.burstMultiplier,
+      burstHeadsUpSec: CONFIG.pager.burstHeadsUpSec,
+      mix: CONFIG.pager.mix,
+      unlockSec: CONFIG.pager.unlockSec,
+      downUnlockSec: DOWN.unlockSec,
+      twoAtOnceSec: CONFIG.pager.twoAtOnceSec,
+      downWarningSec: DOWN.warningSec,
+      leakWarningSec: LEAK.warningSec,
+      runbookCost: CONFIG.pager.runbook.cost,
+    }).toEqual(C7_RULES);
+    for (const r of [...c1.script, ...c1.idle]) {
+      const seed = `0x${r.seed.toString(16)}`;
+      expect(r.capSec, seed).toBe(20 * 60);
+      // The burst is the only event; every ScriptBot run met both kinds of
+      // page (ScriptIdle's 0x5eed ends at 6:22.0 before a Node down).
+      expect(r.fired.every((e) => e === "TRAFFIC_BURST"), seed).toBe(true);
+      if (c1.script.includes(r)) {
+        expect(new Set(r.opens.map((o) => o.kind)), seed).toEqual(new Set(["leak", "down"]));
+      }
+      // Built from the start budget: the first three steps cost $185 at 0:00.1.
+      expect(r.builds.map((b) => b.step), seed).toEqual(BUILD_SCRIPT.map((s) => s.step));
+      expect(r.builds[2].money, seed).toBeGreaterThan(C7_RULES.startBudget - 185 - 1);
+      expect(r.builds[2].money, seed).toBeLessThan(C7_RULES.startBudget - 185 + 1);
+    }
+  }, SHORT_TIMEOUT_MS);
+
+  it("THE GATE: ScriptBot reaches 20:00 on at least 4 of 5 seeds (measured: 5 of 5)", () => {
+    c1Summarize("C7 the 20:00 gate: ScriptBot (C1's runs)", c1.script);
+    const reached = c1.script.filter((r) => r.survived && r.endSec >= B10_CAP_SEC - 1e-6);
+    expect(reached.length).toBeGreaterThanOrEqual(C7_NEEDED);
+    // How many 2x bursts each run met by 20:00 (recorded, the C7 table): the
+    // heads-up holds the roll a check longer, and 0x5eed's one roll, at
+    // 19:30.0, would land at the cap. A pass on a seed with no burst says
+    // nothing about the burst.
+    expect(c1.script.map((r) => r.bursts.map((t) => formatGameTime(t)))).toEqual(C7_BURSTS);
+    // Answering, not a quiet run: every run answered Node down, and no leak
+    // reached its crash.
+    for (const r of c1.script) {
+      const seed = `0x${r.seed.toString(16)}`;
+      expect(r.decisions.some((d) => d.kind === "repair-now"), seed).toBe(true);
+      expect(r.pages.crashes, seed).toBe(0);
+    }
+  }, SHORT_TIMEOUT_MS);
+
+  it("THE GATE: ScriptIdle, the same script with nobody answering, ends before 15:00 on 5 of 5", () => {
+    for (const r of c1.idle) {
+      const seed = `0x${r.seed.toString(16)}`;
+      expect(r.survived, seed).toBe(false);
+      expect(r.endSec, seed).toBeLessThan(15 * 60);
+      expect(r.decisions, seed).toEqual([]);
+      // It built the same board ScriptBot did, runbook included.
+      expect(r.builds.map((b) => b.step), seed).toEqual(BUILD_SCRIPT.map((s) => s.step));
+    }
+    // The gap the gate is about: the same board, answered or not.
+    expect(Math.min(...c1.script.map((r) => r.endSec))).toBeGreaterThan(Math.max(...c1.idle.map((r) => r.endSec)));
+  }, SHORT_TIMEOUT_MS);
+
+  it("B11's density on ScriptBot's board, 10:00-20:00: 10, 8, 11, 11 and 13 decisions, median 11 a window, inside the 10-12 target (recorded, pinned)", () => {
+    const ws = b11Summarize("C7 ScriptBot, On Call as the preview ships it (the gate's runs)", c1.script);
+    // Recorded, not tuned (the C7 table at the top).
+    expect(ws.every((w) => w.full)).toBe(true);
+    expect(ws.map((w) => w.n)).toEqual(C7_DECISIONS);
+    expect(ws.map((w) => w.acts)).toEqual(C7_RUNBOOK_ACTS);
+    expect({ leaks: ws.map((w) => w.leaks), downs: ws.map((w) => w.downs) }).toEqual(C7_WINDOW_PAGES);
+    const kinds = {};
+    for (const w of ws) for (const [k, n] of Object.entries(w.kinds)) kinds[k] = (kinds[k] || 0) + n;
+    expect(kinds).toEqual(C7_KINDS);
+    const median = medianOf(ws.map((w) => w.per10));
+    expect(median).toBe(11);
+    // DIRECTION.md's prediction for B11 with the runbook: 10-12 a window.
+    expect(median).toBeGreaterThanOrEqual(10);
+    expect(median).toBeLessThanOrEqual(12);
+  }, SHORT_TIMEOUT_MS);
+
+  // Recorded as a todo with its numbers, not as a gate (the C7 table at the
+  // top): the gate as written is met, on its five seeds only.
+  it.todo(
+    "C7 beyond the gate's five seeds (SS_SWEEP=1): ScriptBot reaches 20:00 on 7 of 19 other seeds (0/3 of SEEDS, 7/16 more), 12 of 24 in all; of its 12 ends, 9 are inside a 2x burst and 3 a Compute pulled by its own free repair"
+  );
+
+  it.runIf(SWEEP)("SS_SWEEP: beyond the gate's five seeds, and ScriptBot answering at 15 s", () => {
+    const rows = (bot, seeds) => seeds.map((seed) => playOnCall({ bot, seed }));
+    const both = (label, runs) => {
+      c1Summarize(label, runs);
+      b11Summarize(label, runs);
+      console.log(
+        `  bursts met: ` +
+          runs.map((r) => `0x${r.seed.toString(16)} [${r.bursts.map((t) => formatGameTime(t)).join(" ")}]`).join(", ")
+      );
+    };
+    const others = SEEDS.slice(GO_SEEDS.length);
+    both("C7 ScriptBot, the other SEEDS", rows(ScriptBot, others));
+    c1Summarize("C7 ScriptIdle, the other SEEDS", rows(ScriptIdle, others));
+    both("C7 ScriptBot, 16 more seeds", rows(ScriptBot, C7_MORE_SEEDS));
+    c1Summarize("C7 ScriptIdle, 16 more seeds", rows(ScriptIdle, C7_MORE_SEEDS));
+    both("C7 ScriptBot answering at 15 s, SEEDS", rows(makeScriptBot({ reactSec: 15 }), SEEDS));
+  }, B10_TIMEOUT_MS);
 });
