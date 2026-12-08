@@ -51,6 +51,15 @@ import {
     tickFailureBadges,
     toggleFailureBadges,
 } from "./src/ui/failure-badges.js";
+// Node labels (#344): the name plate under every node. game.js owns their
+// scene group (labelGroup, below), syncs them once per rendered frame, and
+// clears them on reset.
+import {
+    clearNodeLabels,
+    syncNodeLabelButton,
+    syncNodeLabels,
+    toggleNodeLabels,
+} from "./src/ui/node-labels.js";
 import {
     campaignNextLevel,
     campaignRetryLevel,
@@ -365,10 +374,14 @@ const requestGroup = new THREE.Group();
 // Failure badges (#156) get their own group: a badge must outlive the node
 // that dropped the request, and sprite scale must not inherit a node's.
 const badgeGroup = new THREE.Group();
+// Node labels (#344) likewise: a sprite's scale must not inherit a node's, and
+// getIntersect only raycasts serviceGroup, so a plate is never a click target.
+const labelGroup = new THREE.Group();
 scene.add(serviceGroup);
 scene.add(connectionGroup);
 scene.add(requestGroup);
 scene.add(badgeGroup);
+scene.add(labelGroup);
 
 const internetGeo = new THREE.BoxGeometry(6, 1, 10);
 const internetMat = new THREE.MeshStandardMaterial({
@@ -576,6 +589,9 @@ function resetGame(mode = "survival") {
     // Dispose the floating failure labels (#156) — a badge anchored to a
     // node from the previous run is both meaningless and a texture leak.
     clearFailureBadges();
+    // Same for the node labels (#344): every plate belongs to the old board.
+    // The Internet's comes back on the next frame.
+    clearNodeLabels();
     STATE.hints = {
       lastHintTime: 0,
       dismissedHints: new Set(),
@@ -1085,6 +1101,7 @@ window.toggleSfx = () => {
 // Reflect persisted prefs on load
 syncSoundButtons();
 syncFailureBadgeButton();
+syncNodeLabelButton();
 
 // The wheel-zoom, upgrade-indicator, keyboard-navigation, and mouse
 // drag/pan/connect/place listeners (with their state) moved to
@@ -1545,6 +1562,9 @@ function animate(time) {
     }
 
     showSelectedLinks();
+    // Node labels (#344): follow drags, upgrades, zoom and declutter. Real
+    // time, not game time: the camera moves while the board is paused.
+    syncNodeLabels(clampedDt);
     renderer.render(scene, camera);
 }
 
@@ -1782,6 +1802,8 @@ window.retryWithSameArchitecture = retryWithSameArchitecture;
 window.toggleAutoRepair = toggleAutoRepair;
 // #156: the failure-badge toggle in the toolbar's settings cluster.
 window.toggleFailureBadges = toggleFailureBadges;
+// #344: the node-label toggle in the toolbar's settings cluster.
+window.toggleNodeLabels = toggleNodeLabels;
 
 // #155 PR 6: the campaign-UI and save/load handlers now live in
 // src/ui/campaign-ui.js and src/persistence/save-load.js; index.html inline
@@ -1843,6 +1865,7 @@ export {
     connectionGroup,
     d,
     formatTime,
+    labelGroup,
     mouse,
     openMainMenu,
     plane,

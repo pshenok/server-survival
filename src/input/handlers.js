@@ -2,7 +2,7 @@
 // game.js — canvas raycast picking, wheel zoom, the upgrade indicator,
 // held-key tracking, the big mousedown/mousemove/mouseup drag/pan/orbit/
 // connect/place handlers with their state, hover + toolbar tooltips, window
-// resize, the document-level shortcuts (Esc/H/R/T), and the view toggle /
+// resize, the document-level shortcuts (Esc/H/R/T/L), and the view toggle /
 // camera reset / turntable orbit (#231). Code moved verbatim from game.js; importing this module registers
 // every listener as a side effect (no events can fire until the module
 // graph finishes evaluating, so registration order is unobservable).
@@ -20,6 +20,7 @@ import {
 } from "../sim/autoscaling.js";
 import { SERVICE_CATEGORIES, setToolbarCategory } from "../ui/toolbar.js";
 import { selectedLinksLine } from "../ui/link-feedback.js";
+import { toggleNodeLabels } from "../ui/node-labels.js";
 import {
     createConnection,
     createService,
@@ -1385,6 +1386,16 @@ document.addEventListener("keydown", (event) => {
     }
     if (event.key === "T" || event.key === "t") {
         toggleView();
+    }
+    // Node labels (#344). Same modifier guard as the tool keys: Cmd/Ctrl+L
+    // focuses the browser's address bar.
+    if (
+        (event.key === "L" || event.key === "l") &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+    ) {
+        toggleNodeLabels();
     }
 });
 
