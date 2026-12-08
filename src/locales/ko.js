@@ -1044,4 +1044,6 @@ export const KO_TRANSLATIONS = {
     "oncall_runbook_on": "런북: 자동 재시작 · 켜짐",
     "oncall_runbook_name": "런북: 자동 재시작",
     "oncall_fixed_runbook": "런북이 {s}초 만에 해결.",
+    // On Call's own TRAFFIC_BURST warning (phase C unit 6): 2x, no emoji.
+    "oncall_burst_warning": "트래픽 폭발: {s}초간 요청 {x}배",
 };

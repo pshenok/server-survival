@@ -1045,4 +1045,6 @@ export const EN_TRANSLATIONS = {
     "oncall_runbook_on": "Runbook: Auto-restart · on",
     "oncall_runbook_name": "Runbook: Auto-restart",
     "oncall_fixed_runbook": "Fixed by the runbook in {s}s.",
+    // On Call's own TRAFFIC_BURST warning (phase C unit 6): 2x, no emoji.
+    "oncall_burst_warning": "TRAFFIC BURST: {x}x requests for {s}s",
 };

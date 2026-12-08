@@ -1044,4 +1044,6 @@ export const ZH_TRANSLATIONS = {
     "oncall_runbook_on": "运行手册：自动重启 · 已启用",
     "oncall_runbook_name": "运行手册：自动重启",
     "oncall_fixed_runbook": "运行手册用时 {s} 秒修复。",
+    // On Call's own TRAFFIC_BURST warning (phase C unit 6): 2x, no emoji.
+    "oncall_burst_warning": "流量爆发：{x}倍请求，持续 {s} 秒",
 };

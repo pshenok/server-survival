@@ -197,6 +197,18 @@
 //     the on-call board and ScriptBot's; the C1 ScriptIdle pin rewritten (the
 //     C5 table below)
 //
+// And from C6's (phase C unit 6: TRAFFIC_BURST at 2x in On Call, decision 1;
+// src/core/events.js), at the bottom of the file:
+//   - On Call's burst is CONFIG.pager.burstMultiplier (2x) for the same 30 s;
+//     Classic Survival, sandbox and campaign levels 14 and 25 keep 3x; the
+//     same seed in both modes lands its burst on the same frame and spawns
+//     2x and 3x the base rate through it
+//   - On Call's own warning ("TRAFFIC BURST: 2x requests for 30s", no emoji),
+//     Classic's as before
+//   - measured first, before anything else changed: the bursts-only row,
+//     B10, C1 and B11 at 2x (the C6 table below); B10's ends pinned, the
+//     B11 and C1 pins rewritten
+//
 // ---------------------------------------------------------------------------
 // GO/NO-GO, measured 2026-12-08 on the survival-run harness (real resetGame,
 // animate()'s frame order, dt 0.1, Math.random pinned per seed), the first 5
@@ -948,6 +960,104 @@
 // without the runbook step is not a clean control: the money not spent on
 // the runbook buys its tier upgrades earlier.
 // ---------------------------------------------------------------------------
+// C6, TRAFFIC_BURST AT 2x IN ON CALL, measured 2026-12-08 (same harness,
+// board, seeds and CONFIG numbers as every table above; nothing tuned). In an
+// On Call run a TRAFFIC_BURST multiplies the request rate by
+// CONFIG.pager.burstMultiplier, 2, for the same 30 s (decision 1 of
+// ../2026-12-08-on-call-phase-c/DIRECTION.md); Classic Survival and campaign
+// levels 14 and 25 keep 3x. The rolls are Classic's, so a seed's bursts fire
+// at the same moments; only what they spawn differs. Measured first, before
+// anything else changed (the sweeps and traces are in
+// .investigations/2026-12-08-on-call-phase-c/U18/).
+//
+// HOW TO READ THE CHANGES. A run is the same frame for frame until its first
+// burst. A table with no burst in it keeps every digit (diffed): the
+// go/no-go in the gate and B7 (random events off), every B8 row but the
+// events-on one, every "random events off" row of B10, B11 and C1, the
+// schedule's ask (no traffic) and the pager-off controls (Classic, still 3x:
+// 10:49.7 9:33.3 7:03.8 7:33.6 7:06.1 with the events on, as before).
+//
+// cap 20:00; "20:00" = reached it         0x5eed   0x1234   0xabcd   0x0f0f   0x7777   median  20:00
+//   bursts only, no pages, IdleBot   3x  14:41.1  12:02.9   9:34.2  13:02.3  20:00.0  13:02.3  1/5
+//                                    2x  20:00.0  17:30.3   9:36.9  18:35.1  20:00.0  18:35.1  2/5
+//   B10 IdleBot (gate, pinned)       3x   4:03.5   4:06.7   4:08.6   4:03.8   4:06.5   4:06.5  0/5
+//                                    2x   4:04.8   4:09.4   4:08.6   4:05.1   5:25.5   4:08.6  0/5
+//   B10 PagerBot (gate, pinned)      3x  10:45.1   7:33.0  10:03.4   4:04.9  12:02.6  10:03.4  0/5
+//                                    2x  10:45.7  19:53.1  12:09.1   4:06.8  13:04.3  12:09.1  0/5
+//   B10 leak only, PagerBot          3x  10:44.7   7:33.0  10:03.4   4:04.9  19:03.1  10:03.4  0/5
+//                                    2x  10:45.9  11:51.0  20:00.0   4:06.8  15:33.0  11:51.0  1/5
+//   B10 + ALB + Compute, PagerBot    3x   5:40.7  11:35.9   8:35.9  15:17.2   5:38.9   8:35.9  0/5
+//     (C1's ceiling)                 2x  19:50.3  14:06.2   8:35.9  14:06.8  20:00.0  14:06.8  1/5
+//   C1 ScriptBot (gate, pinned)      3x  19:36.5   7:05.2  14:13.0  13:03.1  20:00.0  14:13.0  1/5
+//                                    2x  20:00.0  20:00.0  20:00.0  17:33.0  19:46.2  20:00.0  3/5
+//   C1 ScriptIdle (gate, pinned)     3x   6:22.0   7:17.8   5:18.1   5:24.3   8:05.3   6:22.0  0/5
+//                                    2x   6:22.0   5:21.6   6:35.0   5:15.6   5:57.1   5:57.1  0/5
+//   C1 ScriptBot, no Node down       3x   7:33.7  20:00.0  12:36.0  12:03.5  20:00.0  12:36.0  2/5
+//                                    2x   7:35.5  16:34.9  15:17.0   8:34.5  20:00.0  15:17.0  1/5
+//   B11 RunbookPagerBot (gate)       3x  18:33.8   7:33.0  10:03.4   4:04.9   7:04.9   7:33.0  0/5
+//                                    2x  18:40.1  20:00.0  20:00.0   4:06.8  20:00.0  20:00.0  3/5
+//   B11 RunbookTrustingBot (gate)    3x   4:03.5  12:44.9   4:08.6   4:03.8   7:04.9   4:08.6  0/5
+//                                    2x   4:04.8  20:00.0   4:08.6   4:05.1  18:26.0   4:08.6  1/5
+//   B11 RunbookPagerBot, + ALB + Compute 3x 5:40.7 14:23.7 14:03.8 20:00.0  7:05.6  14:03.8  1/5
+//                                    2x  18:40.5  11:06.4  14:06.7  18:20.6  20:00.0  18:20.6  1/5
+//   ScriptBot without the runbook    3x   8:04.1   8:04.5  20:00.0   7:58.6   7:33.6   8:04.1  1/5
+//                                    2x   8:07.3  20:00.0   5:19.3  18:36.0  20:00.0  18:36.0  2/5
+//   ScriptIdle without the runbook   3x   5:17.1   5:15.1   5:20.5   4:05.7   5:16.7   5:16.7  0/5
+//                                    2x   5:17.1   5:18.1   6:24.2   5:24.1   5:16.3   5:18.1  0/5
+// At 25:00 (the go/no-go's SS_SWEEP rows, leak only, the events on):
+//   IdleBot   3x 4:03.5 4:06.7 4:08.6 4:03.8 4:06.5, median 4:06.5; 2x 4:04.8 4:09.4 4:08.6 4:05.1 6:31.8, median 4:08.6
+//   PagerBot  3x 10:44.7 7:33.0 10:03.4 4:04.9 19:03.1, median 10:03.4; 2x 10:45.9 11:51.0 20:41.7 4:06.8 15:33.0, median 11:51.0
+// and B8 with the events on is B10's PagerBot row above (2x median 12:09.1).
+//
+// What ends the runs at 2x:
+//   - THE BURST STILL ENDS EVERY PagerBot RUN (gate-pinned): the 2x burst
+//     ends each B10 PagerBot run, 0x1234 at 19:53.1 with the S3 in its Node
+//     down warning. 0x0f0f ends 6.8 s into its 4:00 burst for every bot that
+//     never builds (IdleBot, PagerBot, RunbookPagerBot), as at 3x. The board
+//     nobody grows, with no page at all, survives 2 of 5 (1 of 5 at 3x).
+//   - SCRIPTBOT reaches 20:00 on 3 of 5 (1 of 5 at 3x). The two that end,
+//     end INSIDE A BURST, with a Full-Text Flood traffic shift on top
+//     (traced, U18/trace-scriptbot-2x.txt):
+//       0x0f0f 17:33.0, 3.0 s into a burst from 17:30.0, a Full-Text Flood
+//         since 17:27.0. Its two Compute fleets of two (smoothedLoad 0.16 at
+//         17:29) take 145 rps: both queues full by 17:32.1, when the scaler
+//         starts one more instance in each; both breakers open at
+//         17:32.3-17:32.4, reputation 100 -> -12.5 by 17:33.0. One ALB of
+//         the pair was on its free repair since 16:47 (pulled; the live one
+//         at load 0.21 at the end): not the bottleneck.
+//       0x7777 19:46.2, 16.2 s into a burst from 19:30.0. Fleets of four and
+//         three carry the 2x burst (load at most 0.23) for 12 s; a Full-Text
+//         Flood from 19:42.0 fills the queues (20 by 19:45.0 and 19:45.5),
+//         the breakers open at 19:45.0 and 19:46.0, reputation -6.0 at
+//         19:46.2. The WAF and the CDN were being repaired in place since
+//         19:42 (still serving).
+//     Neither ends to a node pulled with no spare: the 2x burst and a
+//     traffic shift together outrun the scaler on Compute fleets that had
+//     scaled in to the quiet load.
+//   - ScriptIdle: 5/5 before 15:00 (5:15.6-6:35.0), as predicted.
+//
+// DECISION 1'S CONDITION: ScriptBot ends inside a burst on 2 of 5 seeds at
+// 2x, so the next step is the 30 s heads-up before each On Call burst for a
+// player with a Monitoring node; the burst is not retired and no constant is
+// tuned.
+//
+// AGAINST DIRECTION.md's predictions. "B10, PagerBot ... at 2x later,
+// unmeasured": later, median 10:03.4 -> 12:09.1, still 0/5 at 20:00, every run
+// in a burst. "ScriptBot at least 4/5 with 2x bursts" (C7's gate): 3/5 here.
+// "Seed to watch: 0x0f0f, a burst at 4:00 before the second Compute is T3":
+// ScriptBot's T3 lands at 3:00.1 on that seed and it rides the 4:00 burst out
+// (ending at 17:33.0); the bots that never build still die in it. B11's
+// "runbook arm median at least the no-runbook median": NOT met at 3x (7:33.0
+// against 10:03.4), MET at 2x (20:00.0 against 12:09.1; longer on four
+// seeds, the same on 0x0f0f's 4:00 burst). "RunbookTrustingBot no earlier
+// than IdleBot on any seed": still met. IdleBot 5/5 before 15:00: still met.
+// B11's density as shipped, 10:00-20:00 (decisions per 10 minutes alive in
+// the window): RunbookPagerBot 3x median 7.0 (2 runs reach 10:00, no full
+// window) -> 2x 16.0 (4 reach it, three full windows of 14, 16 and 16);
+// ScriptBot 12.3 (4 reach it) -> 13.0 (all 5, three full windows of 10, 13
+// and 13, the others 13.2 and 10.2). The schedule's ask (no traffic) is
+// unchanged: 12 and 9 with the runbook, 17 and 16 without.
+// ---------------------------------------------------------------------------
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from "vitest";
 import { STATE, CONFIG, resetWorld, place, connect } from "../helpers/sim-world.mjs";
@@ -986,9 +1096,11 @@ import { Request } from "../../src/entities/Request.js";
 import {
   endRandomEvent,
   retiredByOnCall,
+  trafficBurstMultiplier,
   triggerRandomEvent,
   updateRandomEvents,
 } from "../../src/core/events.js";
+import { i18n } from "../../src/i18n.js";
 import { processAutoRepair } from "../../src/core/economy.js";
 import { FAIL_REASONS } from "../../src/core/failure-reasons.js";
 import { saveGameState, loadGameState } from "../../src/persistence/save-load.js";
@@ -3328,7 +3440,9 @@ describe("B10: in On Call the random events are only TRAFFIC_BURST", () => {
     survivalBoard({ onCall: true });
     const draws = pinDraws([landOn("TRAFFIC_BURST")]);
     triggerRandomEvent();
-    expect(aftermath()).toEqual({ ...QUIET, active: "TRAFFIC_BURST", burst: 3 });
+    // C6: On Call's burst is 2x (CONFIG.pager.burstMultiplier); Classic's
+    // stays 3x (the next test).
+    expect(aftermath()).toEqual({ ...QUIET, active: "TRAFFIC_BURST", burst: 2 });
     expect(draws.n).toBe(1);
   });
 
@@ -3384,6 +3498,8 @@ describe("B10: in On Call the random events are only TRAFFIC_BURST", () => {
         pinDraws([landOn(type)]);
         triggerRandomEvent();
         expect(STATE.intervention.activeEvent, `level ${levelId} ${type}`).toBe(type);
+        // C6: the level's burst is Classic's 3x, never On Call's 2x.
+        if (type === "TRAFFIC_BURST") expect(STATE.intervention.trafficBurstMultiplier, `level ${levelId}`).toBe(3);
         endRandomEvent();
         vi.mocked(Math.random).mockRestore();
       }
@@ -3699,6 +3815,13 @@ describe("B10: On Call as the preview ships it, IdleBot vs PagerBot (the idle te
     expect(medianOf(b10.pager.map((r) => r.endSec))).toBeGreaterThan(
       medianOf(b10.idle.map((r) => r.endSec)) + 120
     );
+  }, SHORT_TIMEOUT_MS);
+
+  it("C6: with the 2x burst, IdleBot still loses before 15:00 and PagerBot still reaches 20:00 on no seed, every run in a burst (pinned)", () => {
+    // Recorded, not tuned (the C6 table at the top; C5's 3x ends beside them).
+    expect(b10.idle.map((r) => formatGameTime(r.endSec))).toEqual(["4:04.8", "4:09.4", "4:08.6", "4:05.1", "5:25.5"]);
+    expect(b10.pager.map((r) => formatGameTime(r.endSec))).toEqual(["10:45.7", "19:53.1", "12:09.1", "4:06.8", "13:04.3"]);
+    expect(b10.pager.map((r) => r.eventAtEnd)).toEqual(Array(5).fill("TRAFFIC_BURST"));
   }, SHORT_TIMEOUT_MS);
 
   it("C1: PagerBot built with the default reactSec replays these runs digit for digit", () => {
@@ -4269,13 +4392,16 @@ function withoutRunbookStep(fn) {
   }
 }
 
-// C5's pins (the C5 table at the top): recorded, not tuned.
+// C5's pins (the C5 table at the top): recorded, not tuned. The schedule's
+// ask has no traffic, so no burst: C6 left it as it was.
 const C5_ASK = [13, 12, 12, 9, 13]; // the on-call board, RunbookPagerBot
 const C5_ASK_BEFORE = [17, 17, 18, 16, 18]; // the same, PagerBot, no runbook
 const C5_ASK_SCRIPT = [12, 9, 12, 6, 9]; // ScriptBot's board, RunbookPagerBot
 const C5_ASK_SCRIPT_BEFORE = [16, 17, 18, 16, 16]; // the same, PagerBot
-const C5_GAME_ENDS = ["18:33.8", "7:33.0", "10:03.4", "4:04.9", "7:04.9"]; // RunbookPagerBot
-const C5_TRUSTING_ENDS = ["4:03.5", "12:44.9", "4:08.6", "4:03.8", "7:04.9"]; // RunbookTrustingBot
+// The game runs, re-pinned by C6 (the 2x burst; the C6 table at the top has
+// C5's 3x ends beside them).
+const C5_GAME_ENDS = ["18:40.1", "20:00.0", "20:00.0", "4:06.8", "20:00.0"]; // RunbookPagerBot
+const C5_TRUSTING_ENDS = ["4:04.8", "20:00.0", "4:08.6", "4:05.1", "18:26.0"]; // RunbookTrustingBot
 
 describe("C5: RunbookPagerBot leaves the runbook what it takes and answers what it holds", () => {
   it("a fleet with room is the runbook's; a fleet at the cap is held at the alert and the bot Restarts it", () => {
@@ -4364,18 +4490,21 @@ describe("B11: the decisions with the runbook, 10:00-20:00 (C5's re-run)", () =>
     expect(medianOf(script.map((w) => w.per10))).toBe(9);
   }, SHORT_TIMEOUT_MS);
 
-  it("DIRECTION's runbook prediction is NOT met: RunbookPagerBot's median end (7:33.0) is under PagerBot's (10:03.4) (pinned)", () => {
+  it("C6: DIRECTION's runbook prediction is met at 2x: RunbookPagerBot's median end (20:00.0) is over PagerBot's (12:09.1) (pinned)", () => {
     b11Summarize("B11 RunbookPagerBot, On Call as shipped (TRAFFIC_BURST on), cap 20:00", b11.game);
     b11Summarize("B11 PagerBot, no runbook (the B10 runs), same window", b10.pager);
     expect(b11.game.map((r) => formatGameTime(r.endSec))).toEqual(C5_GAME_ENDS);
-    // A finding, recorded not tuned (the C5 table at the top): longer on
-    // 0x5eed, shorter on 0x7777, the same to the tenth on the other three.
-    expect(medianOf(b11.game.map((r) => r.endSec))).toBeLessThan(medianOf(b10.pager.map((r) => r.endSec)));
+    // Recorded, not tuned (the C6 table at the top). At C5, with the 3x
+    // burst, it was NOT met (7:33.0 against 10:03.4: longer on 0x5eed,
+    // shorter on 0x7777, the same on the other three). At 2x the runbook arm
+    // reaches 20:00 on three seeds and PagerBot on none; 0x0f0f ends inside
+    // its 4:00 burst either way.
+    expect(medianOf(b11.game.map((r) => r.endSec))).toBeGreaterThan(medianOf(b10.pager.map((r) => r.endSec)));
     const vsPager = b11.game.map((r, i) => {
       const [a, b] = [formatGameTime(r.endSec), formatGameTime(b10.pager[i].endSec)];
       return a === b ? "same" : r.endSec > b10.pager[i].endSec ? "longer" : "shorter";
     });
-    expect(vsPager).toEqual(["longer", "same", "same", "same", "shorter"]);
+    expect(vsPager).toEqual(["longer", "longer", "longer", "same", "longer"]);
     for (const r of b11.game) {
       const seed = `0x${r.seed.toString(16)}`;
       // It answers a lone node 5 s after the page opens, inside the 45 s a
@@ -4395,9 +4524,10 @@ describe("B11: the decisions with the runbook, 10:00-20:00 (C5's re-run)", () =>
     // Where its first Compute is a lone node at the alert the runbook holds
     // it, nobody answers, and the run is IdleBot's to the tenth (before C5
     // the runbook restarted it offline, and 0x5eed and 0x1234 ended 1-4 s
-    // sooner than IdleBot).
+    // sooner than IdleBot). C6: at 2x 0x7777 lives to 18:26.0, where the
+    // runbook holds a fleet at the cap (x5) that nobody answers.
     const holds = b11.trusting.map((r) => r.runbookHolds.map((h) => `${formatGameTime(h.t)} ${h.type} x${h.instances}`));
-    expect(holds).toEqual([["3:45.1 compute x1"], [], ["3:45.1 compute x1"], ["3:45.1 compute x1"], []]);
+    expect(holds).toEqual([["3:45.1 compute x1"], [], ["3:45.1 compute x1"], ["3:45.1 compute x1"], ["18:05.7 compute x5"]]);
     for (const i of [0, 2, 3]) expect(formatGameTime(b11.trusting[i].endSec)).toBe(formatGameTime(b10.idle[i].endSec));
   }, SHORT_TIMEOUT_MS);
 
@@ -4621,9 +4751,11 @@ describe("C1: ScriptBot's build script", () => {
 // Node down warning) moved every ScriptBot run and four ScriptIdle runs, and
 // 0x7777 reaches 20:00 (the C3 table at the top). C5 (the runbook at the
 // alert, where there is a spare) moved every ScriptIdle run and no ScriptBot
-// end (the C5 table at the top).
-const C1_SCRIPT_ENDS = ["19:36.5", "7:05.2", "14:13.0", "13:03.1", "20:00.0"];
-const C1_IDLE_ENDS = ["6:22.0", "7:17.8", "5:18.1", "5:24.3", "8:05.3"];
+// end (the C5 table at the top). C6 (the 2x burst in On Call) moved every
+// ScriptBot run but 0x7777's survival, which it ended at 19:46.2, and four
+// ScriptIdle runs; three ScriptBot runs reach 20:00 (the C6 table at the top).
+const C1_SCRIPT_ENDS = ["20:00.0", "20:00.0", "20:00.0", "17:33.0", "19:46.2"];
+const C1_IDLE_ENDS = ["6:22.0", "5:21.6", "6:35.0", "5:15.6", "5:57.1"];
 const C1_BUILDS = [
   "0:00.1 0:00.1 0:00.1 3:00.1 3:00.1 3:02.0",
   "0:00.1 0:00.1 0:00.1 3:00.1 3:00.1 3:00.1",
@@ -4665,10 +4797,13 @@ describe("C1: the phase C baseline, ScriptBot and ScriptIdle on today's rules (B
     }
   }, SHORT_TIMEOUT_MS);
 
-  it("ScriptBot: one run reaches 20:00 (C3); the others end to a pulled node with no spare or a burst (pinned)", () => {
+  it("ScriptBot: three runs reach 20:00 (C6, the 2x burst); the others end to a pulled node with no spare or a burst (pinned)", () => {
     c1Summarize("C1 ScriptBot, On Call as the preview ships it (TRAFFIC_BURST on)", c1.script);
     expect(c1.script.map((r) => formatGameTime(r.endSec))).toEqual(C1_SCRIPT_ENDS);
-    expect(c1.script.map((r) => r.survived)).toEqual([false, false, false, false, true]);
+    expect(c1.script.map((r) => r.survived)).toEqual([true, true, true, false, false]);
+    // C6: both runs that end, end inside a 2x burst (the conditional heads-up
+    // of decision 1 is built on that count).
+    expect(c1.script.filter((r) => !r.survived && r.eventAtEnd === "TRAFFIC_BURST")).toHaveLength(2);
     for (const r of c1.script) {
       const seed = `0x${r.seed.toString(16)}`;
       if (!r.survived) {
@@ -4693,14 +4828,17 @@ describe("C1: the phase C baseline, ScriptBot and ScriptIdle on today's rules (B
     }
     // C5: the runbook it bought at 3:00.1 meets the 3:00 leak on the next
     // frame (Monitoring: the alert is the warning). It restarts a fleet with
-    // room for its surge and holds the rest: the leaking Compute was a lone
-    // node on 0x0f0f and a fleet at the cap on 0xabcd, and so were the later
-    // ones, so there it never acted; what it held nobody answered.
+    // room for its surge and holds the rest; what it held nobody answered.
+    // C6 (2x): the 3:00 leak's Compute is a fleet with room on 0x5eed, 0xabcd
+    // and 0x7777 (restarted) and a lone node on 0x1234 and 0x0f0f (held), and
+    // every run meets a later leak on a lone node, which it holds. (At 3x it
+    // was a fleet with room on 0x1234 and a fleet at the cap on 0xabcd: the
+    // C5 table.)
     const first = (r) => [...r.runbookActs, ...r.runbookHolds].map((x) => x.t).sort((a, b) => a - b)[0];
     expect(c1.idle.map((r) => formatGameTime(first(r)))).toEqual(Array(5).fill("3:00.2"));
-    expect(c1.idle.map((r) => r.runbookActs.length > 0)).toEqual([true, true, false, false, true]);
-    expect(c1.idle.map((r) => r.runbookHolds.length > 0)).toEqual([true, true, true, true, false]);
-    expect(c1.idle.map((r) => r.pages.runbookFixes > 0)).toEqual([true, true, false, false, true]);
+    expect(c1.idle.map((r) => r.runbookActs.length > 0)).toEqual([true, false, true, false, true]);
+    expect(c1.idle.map((r) => r.runbookHolds.length > 0)).toEqual([true, true, true, true, true]);
+    expect(c1.idle.map((r) => r.pages.runbookFixes > 0)).toEqual([true, false, true, false, true]);
   }, SHORT_TIMEOUT_MS);
 
   it.runIf(SWEEP)("SS_SWEEP: the floor and the ceiling beside it, and ScriptBot's causes one at a time", () => {
@@ -5012,5 +5150,130 @@ describe("C4: a pulled CDN is skipped by STATIC only", () => {
     expect(entries()).toEqual(AS_BUILT);
     // No Classic node ever has a page.
     expect(STATE.services.every((s) => (s.page ?? null) === null)).toBe(true);
+  });
+});
+
+// ============================== C6: TRAFFIC_BURST at 2x in On Call
+
+// The first TRAFFIC_BURST of a run on the on-call board (IdleBot, random
+// events on), in Classic (the pager off) or On Call (on): the frame it
+// started, its deadline, its multiplier, and the requests spawned in its
+// frames (`spawned`) against what the base rate alone spawns in the same
+// frames (`base`, the sum of currentRPS times dt). A frame spawns at the
+// rate and multiplier left by the frame before it, so that is what is summed.
+function firstBurst(seed, onCall) {
+  const seen = new WeakSet();
+  let prev = null;
+  const b = { start: null, endsAt: null, end: null, multiplier: null, spawned: 0, base: 0 };
+  runSurvival({
+    seed,
+    capSec: 100,
+    board: onCallBoard,
+    autoRepair: true,
+    pager: onCall,
+    bot: IdleBot,
+    onFrame: (state) => {
+      const fresh = state.requests.filter((r) => !seen.has(r));
+      for (const r of fresh) seen.add(r);
+      if (prev && prev.multiplier > 1 && b.end === null) {
+        b.spawned += fresh.length;
+        b.base += prev.rps * SURVIVAL_DT;
+      }
+      const ev = state.intervention.activeEvent;
+      if (ev === "TRAFFIC_BURST" && b.start === null) {
+        b.start = state.elapsedGameTime;
+        b.endsAt = state.intervention.eventEndTime;
+        b.multiplier = state.intervention.trafficBurstMultiplier;
+      }
+      if (b.start !== null && b.end === null && ev !== "TRAFFIC_BURST") b.end = state.elapsedGameTime;
+      prev = { multiplier: state.intervention.trafficBurstMultiplier, rps: state.currentRPS };
+    },
+  });
+  return b;
+}
+
+const EMOJI = /\p{Extended_Pictographic}/u;
+
+describe("C6: TRAFFIC_BURST is 2x for 30 s in On Call, 3x everywhere else", () => {
+  afterEach(() => {
+    if (STATE.intervention?.activeEvent) endRandomEvent();
+  });
+
+  it("lives in CONFIG.pager: 2x in an On Call run; Classic Survival, sandbox and campaign keep 3x", () => {
+    expect(CONFIG.pager.burstMultiplier).toBe(2);
+    resetWorld({ gameMode: "survival" });
+    expect(STATE.pager.enabled).toBe(false);
+    expect(trafficBurstMultiplier()).toBe(3);
+    STATE.pager.enabled = true;
+    expect(trafficBurstMultiplier()).toBe(2);
+    // Only a survival run is On Call, whatever the flag says.
+    for (const gameMode of ["sandbox", "campaign"]) {
+      resetWorld({ gameMode });
+      STATE.pager.enabled = true;
+      expect(trafficBurstMultiplier(), gameMode).toBe(3);
+      triggerRandomEvent("TRAFFIC_BURST", 30000);
+      expect(STATE.intervention.trafficBurstMultiplier, gameMode).toBe(3);
+      endRandomEvent();
+      expect(STATE.intervention.trafficBurstMultiplier, gameMode).toBe(1);
+    }
+  });
+
+  it("the same seed in both modes: the burst lands on the same frame for 30 s, and spawns 2x the base rate in On Call, 3x in Classic", () => {
+    // 0x1234's first random event is a burst at 1:00 in either mode (no page
+    // opens before 3:00, so the two runs are the same up to it).
+    const classic = firstBurst(0x1234, false);
+    const onCall = firstBurst(0x1234, true);
+    for (const b of [classic, onCall]) {
+      expect(formatGameTime(b.start)).toBe("1:00.0");
+      expect(b.endsAt - b.start).toBeCloseTo(30, 6);
+      // It ends on the first frame at or past its deadline (summed frames
+      // drift, so that can be the frame after).
+      expect(b.end - b.start).toBeGreaterThanOrEqual(30 - 1e-6);
+      expect(b.end - b.start).toBeLessThanOrEqual(30 + SURVIVAL_DT + 1e-6);
+    }
+    expect(onCall.end).toBe(classic.end);
+    expect(classic.multiplier).toBe(3);
+    expect(onCall.multiplier).toBe(2);
+    // The base rate is the run's ramp, the same in both modes; the burst
+    // multiplies it, to within a request of the spawner's rounding.
+    expect(onCall.base).toBeCloseTo(classic.base, 6);
+    expect(classic.base).toBeGreaterThan(100);
+    expect(Math.abs(classic.spawned - 3 * classic.base)).toBeLessThan(2);
+    expect(Math.abs(onCall.spawned - 2 * onCall.base)).toBeLessThan(2);
+  }, SHORT_TIMEOUT_MS);
+
+  it("the warning per mode: On Call's own text with no emoji, Classic's as before", () => {
+    const lastWarning = () => STATE.intervention.warnings.at(-1)?.message;
+    if (i18n.currentLocale !== "en") {
+      const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+      i18n.setLocale("en");
+      spy.mockRestore();
+    }
+    resetWorld({ gameMode: "survival" });
+    STATE.pager.enabled = true;
+    triggerRandomEvent("TRAFFIC_BURST", 30000);
+    expect(lastWarning()).toBe("TRAFFIC BURST: 2x requests for 30s");
+    expect(lastWarning()).toBe(i18n.t("oncall_burst_warning", { x: CONFIG.pager.burstMultiplier, s: 30 }));
+    endRandomEvent();
+    // A resume after a pause starts the burst again with the seconds it had
+    // left, and the On Call text says how many.
+    triggerRandomEvent("TRAFFIC_BURST", 11500);
+    expect(lastWarning()).toBe("TRAFFIC BURST: 2x requests for 12s");
+    endRandomEvent();
+
+    resetWorld({ gameMode: "survival" });
+    triggerRandomEvent("TRAFFIC_BURST", 30000);
+    expect(lastWarning()).toBe(i18n.t("traffic_burst_warning"));
+    expect(lastWarning()).toContain("3×");
+
+    // No locale's On Call warning carries an emoji, and each fills both
+    // numbers in.
+    for (const [code, table] of Object.entries(i18n.translations)) {
+      const text = table.oncall_burst_warning;
+      expect(text, code).toBeTypeOf("string");
+      expect(EMOJI.test(text), `${code}: ${text}`).toBe(false);
+      expect(text, code).toContain("{x}");
+      expect(text, code).toContain("{s}");
+    }
   });
 });

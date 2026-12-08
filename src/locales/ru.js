@@ -1044,4 +1044,6 @@ export const RU_TRANSLATIONS = {
     "oncall_runbook_on": "Ранбук: автоперезапуск · включён",
     "oncall_runbook_name": "Ранбук: автоперезапуск",
     "oncall_fixed_runbook": "Исправлено ранбуком за {s} с.",
+    // On Call's own TRAFFIC_BURST warning (phase C unit 6): 2x, no emoji.
+    "oncall_burst_warning": "ВСПЛЕСК ТРАФИКА: ×{x} запросов на {s} с",
 };

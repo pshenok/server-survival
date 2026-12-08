@@ -397,8 +397,29 @@ function updateRandomEvents(dt) {
  * keeps all four.
  */
 function retiredByOnCall(eventType) {
-    if (!STATE.pager?.enabled || STATE.gameMode !== "survival") return false;
+    if (!isOnCallRun()) return false;
     return !(CONFIG.pager?.randomEventTypes || []).includes(eventType);
+}
+
+// Whether this run is On Call: the pager is on, which only a survival run
+// can have (resetPager() leaves it off in campaign and sandbox, and the mode
+// is checked again here, as updatePager() does).
+function isOnCallRun() {
+    return !!STATE.pager?.enabled && STATE.gameMode === "survival";
+}
+
+// The classic TRAFFIC_BURST: requests times 3 for its 30 s.
+const CLASSIC_BURST_MULTIPLIER = 3.0;
+
+/**
+ * What a TRAFFIC_BURST multiplies the request rate by in this run (phase C
+ * unit 6, decision 1 of the On Call plan): CONFIG.pager.burstMultiplier (2x)
+ * in On Call, 3x everywhere else (Classic Survival, campaign levels 14 and
+ * 25, sandbox), as before. The burst's 30 s and its draws are the same in
+ * both modes.
+ */
+function trafficBurstMultiplier() {
+    return isOnCallRun() ? CONFIG.pager.burstMultiplier : CLASSIC_BURST_MULTIPLIER;
 }
 
 function triggerRandomEvent(
@@ -447,14 +468,25 @@ function triggerRandomEvent(
             });
             break;
 
-        case "TRAFFIC_BURST":
+        case "TRAFFIC_BURST": {
+            // On Call has its own, milder burst and says so in its own words,
+            // with no emoji (src/sim/pager.js's header); Classic keeps its 3x
+            // and its warning. `duration` (ms) is what is left on a resume
+            // after a pause, so the On Call text counts what is left.
+            const multiplier = trafficBurstMultiplier();
             addInterventionWarning(
-                i18n.t('traffic_burst_warning'),
+                isOnCallRun()
+                    ? i18n.t('oncall_burst_warning', {
+                        x: multiplier,
+                        s: Math.ceil(duration / 1000),
+                    })
+                    : i18n.t('traffic_burst_warning'),
                 "warning",
                 8000
             );
-            STATE.intervention.trafficBurstMultiplier = 3.0;
+            STATE.intervention.trafficBurstMultiplier = multiplier;
             break;
+        }
 
         case "SERVICE_OUTAGE": {
             // Reuse the previously-chosen service when resuming a paused outage
@@ -813,6 +845,7 @@ export {
     endRandomEvent,
     endRegionOutage,
     retiredByOnCall,
+    trafficBurstMultiplier,
     triggerRandomEvent,
     triggerRegionOutage,
     updateActiveEventTimer,
