@@ -340,9 +340,12 @@ function bodyRect(view, node) {
 // Selected nodes first (the one the player is looking at keeps its name),
 // then the Internet, then build order. Stable, so plates do not trade places
 // from one frame to the next.
+function isSelected(node) {
+    return STATE.selection?.has(node.id) || STATE.selectedNodeId === node.id;
+}
+
 function priorityOrder(nodes) {
-    const selected = (n) => STATE.selection?.has(n.id) || STATE.selectedNodeId === n.id;
-    return [...nodes.filter(selected), ...nodes.filter((n) => !selected(n))];
+    return [...nodes.filter(isSelected), ...nodes.filter((n) => !isSelected(n))];
 }
 
 // ------------------------------------------------------------------- public
@@ -400,7 +403,11 @@ function syncNodeLabels(dt = 1, opts = {}) {
 
         let target = fade;
         if (fade > 0) {
-            const onBody = bodies.some((b) => b.id !== node.id && coverShare(rect, b.rect) > BODY_COVER_MAX);
+            // A selected node keeps its name even over a neighbour: the player
+            // is looking at it, and it gives way again once deselected.
+            const onBody =
+                !isSelected(node) &&
+                bodies.some((b) => b.id !== node.id && coverShare(rect, b.rect) > BODY_COVER_MAX);
             if (onBody || kept.some((k) => rectsOverlap(rect, k))) target = 0;
             else kept.push(rect);
         }

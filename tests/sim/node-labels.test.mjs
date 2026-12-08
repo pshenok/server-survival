@@ -386,6 +386,15 @@ describe("no overlap", () => {
             expect(labelOf(compute).target, "the plate would cover the Cache").toBe(0);
             expect(labelOf(compute).sprite.visible).toBe(false);
             expect(labelOf(cache).target, "the Cache keeps its own name").toBe(1);
+
+            // Selected, the Compute shows its name anyway, and gives way again
+            // once deselected.
+            STATE.selectedNodeId = compute.id;
+            syncNodeLabels(1, { view });
+            expect(labelOf(compute).target).toBe(1);
+            STATE.selectedNodeId = null;
+            syncNodeLabels(1, { view });
+            expect(labelOf(compute).target).toBe(0);
         } finally {
             Object.defineProperty(globalThis.window, "innerWidth", { value: real.w, configurable: true });
             Object.defineProperty(globalThis.window, "innerHeight", { value: real.h, configurable: true });
