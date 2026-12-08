@@ -76,8 +76,12 @@ describe("reference board baseline (#74 step 0)", () => {
     // the target the knee design must beat.
     //
     // Step 4 (the knee) did NOT beat it, so this still holds: over 8 seeds
-    // the knee measured 0% against the shipped curve's 12.5% (the table and
-    // the reason, unbounded queues, are in failure-knee.test.mjs).
+    // the knee measured 0% against the shipped curve's 12.5%, a 1-rps
+    // granularity effect (the knee drops fewer requests at every rate up to
+    // collapse). The curve is not the lever: the roll runs after a job has
+    // held its slot, so a drop never relieves load. Admission is, and that is
+    // the spec's step 4b. The table and the reasoning are in
+    // failure-knee.test.mjs.
     expect(widthRps / collapseRps).toBeLessThan(0.2);
   });
 

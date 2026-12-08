@@ -746,10 +746,12 @@ export const CONFIG = {
     // Raising the toe would be a difficulty increase dressed as a softening
     // (the design's first draft, 0.35, was +15 pp at util 1.20). If survival
     // runs get materially longer, steepen the ramp instead (see the spec).
-    // Measured when it shipped, they got SHORTER (-19.8% time to death, the
-    // gate is +/-20%): the shipped roll reads totalLoad one finished job
-    // short, so in play the knee is the harsher curve. The spec's "Step 4 as
-    // built" and tests/sim/failure-knee.test.mjs hold the numbers.
+    // Measured when it shipped, time to death did not move beyond noise (idle
+    // reference board, 128 seeds: 0.0 +/- 1.7 s; the gate is +/-20%). The knee
+    // is steeper above its toe (the shipped roll reads totalLoad one finished
+    // job short) but ignores momentary spikes below it, and the two roughly
+    // cancel. The spec's "Step 4 as built" and tests/sim/failure-knee.test.mjs
+    // hold the numbers.
     failureOnsetUtil: 0.9,
     toeTopUtil: 1.2,
     toeHeight: 0.2,

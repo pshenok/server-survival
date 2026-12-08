@@ -15,52 +15,85 @@
 //   - zero breaker trips at the target band
 //   - the leak battery at 20 rps / 120 s
 //   - THE STOP-THE-LINE GATE: time to death on the standard survival ramp
-//   - the band width and the runway, which this step measures and does NOT
-//     meet (see the todo entries at the bottom and the table below)
+//   - the band width and the runway, which the knee does NOT meet and which
+//     move to the spec's step 4b (see the todo entries at the bottom and the
+//     measurements below)
 // The 25 level proofs are the rest of the list. They run unchanged where they
 // live (beatability.test.mjs, campaign-stars.test.mjs, chapter5, ai-wave,
 // multi-region and the other level files), because campaign keeps the
 // shipped curve.
 //
 // ---------------------------------------------------------------------------
-// MEASURED 2026-12-08 on top of 34e07d2. "legacy" is the shipped curve, run
-// in this same file by exempting every type (identical to main: its eight
-// times to death reproduce idle-player.test.mjs's recorded v3.1 baseline to
-// the tenth of a second).
+// MEASURED 2026-12-08. "legacy" is the shipped curve, run in this same file
+// by exempting every type. That is main's code path: on reference-board.mjs's
+// 8 SEEDS its times to death reproduce idle-player.test.mjs's recorded v3.1
+// baseline to the tenth of a second (median 112.0 s).
 //
 // Time to death, idle reference board, the B1 survival-run harness (real
-// resetGame, ramp, events, dt 0.1, $500 in the bank), 8 seeds:
-//   seed     legacy   knee     first drop -> rep 50 (legacy / knee)
-//   0x5eed    54.9     46.2      5.7 /  5.2
-//   0x1234   115.5    111.9     35.3 / 15.3
-//   0xabcd   112.8     70.2     43.4 /  7.4
-//   0x0f0f   128.7    118.9     31.6 / 54.9
-//   0x7777   111.3    109.2     35.5 / 30.0
-//   0xbeef    73.6     72.1      5.5 /  5.4
-//   0xc0de   116.1     94.4     53.1 / 16.6
-//   0x2468    83.3     85.3     24.1 / 18.7
-//   median   112.0     89.8     33.4 / 15.9
-// Gate: 89.8 / 112.0 = 0.802, i.e. -19.8%: INSIDE the +/-20% budget, by
-// 0.2 s. The mean moves less (99.5 -> 88.5 s, -11.1%). The knee is HARSHER,
-// not softer: the shipped roll reads totalLoad after the finished job has
-// left processing, so on a capacity-4 Compute it only starts failing at about
-// 125% of capacity, while the knee starts at 90% on the full count.
+// resetGame, ramp, events, dt 0.1, $500 in the bank):
+//                               legacy    knee    knee / legacy
+//   32 gate seeds, mean          95.1 s   89.8 s   0.944
+//   32 gate seeds, median        98.4 s   92.8 s   0.943
+//   128 seeds, mean              96.2 s   96.2 s   paired  0.0 +/- 1.7 s (1 SE)
+//   128 seeds, mean, dt 1/60     98.6 s   97.8 s   paired -0.8 +/- 1.8 s (1 SE)
+// The knee's effect on time to death is WITHIN NOISE, about zero, at the
+// harness's dt 0.1 and at dt 1/60 (1x at 60 fps) alike. The distribution is
+// lumpy: ramp deaths bunch at about 100-130 s, with a tail of earlier deaths
+// down to about 45 s (each early death in the B1 baseline traced to a random
+// event, a TRAFFIC_BURST or a CAPACITY_DROP). A median of 8 falls between
+// the lumps and swings with the seeds: the sixteen 8-seed blocks of the 128
+// give median ratios from 0.80 to 1.22 on the same code. This file's first
+// version gated on the 8-seed median, read 0.802 (-19.8%) and called the
+// knee harsher; that was seed noise. So the gate runs 32 seeds and compares
+// MEANS: the four 32-seed blocks of the 128 give mean ratios 0.944-1.027,
+// and the gate's own 32 are the lowest of them. The gate is coarse by
+// nature: on this idle board a run ends when the ramp outruns one tier-1
+// Compute, whatever the curve, so even moving the onset to 0.60 (toe top
+// 0.90) or to 1.30 (top 1.60) moved the 32-seed mean ratio only to 0.909 or
+// 1.034 (a one-off check, not kept as a test).
+//
+// Why the two curves land so close: they differ in two ways that pull in
+// opposite directions. Above its toe the knee is steeper per unit of
+// SUSTAINED load: the shipped roll reads totalLoad after the finished job has
+// left processing, one job short, so on a capacity-4 Compute it is util -
+// 1.25 on the instantaneous count, where the knee is util - 1.00 on the
+// smoothed one. Below the toe the knee ignores MOMENTARY spikes that the
+// shipped curve punishes, as the band table shows.
 //
 // Band width (readable = drops but min reputation >= 80 for 60 s; collapse =
-// min reputation < 0), reference board at fixed RPS, 8-seed medians:
-//   legacy: readable at 5 and 6 rps, collapse from 8 rps -> 1/8 = 12.5%
-//   knee:   readable at 6 rps only, collapse from 8 rps  -> 0/8 = 0%
-// Target >= 20%: NOT MET. The parked attempt of 2026-08-11 (7f0f6c1) found
-// the same 0% at every onset from 0.90 to 1.25: Compute, DB, ALB and WAF have
-// unbounded queues, so a board is bistable in arrival rate (a finite queue
-// and ~0 drops, or a queue that grows without limit) and no failure curve can
-// create a stationary "fails a little" state. The lever is a bounded queue.
+// min reputation < 0), reference board at fixed RPS, 8-seed medians of the
+// failures in 60 s:
+//   rps        5     6     7     8
+//   legacy   1.5  26.5  95.5   176    readable 5-6, collapse 8 -> 12.5%
+//   knee       0    11  91.5   167    readable 6,   collapse 8 ->  0%
+// Target >= 20%: NOT MET on either curve. The knee's 0% against 12.5% is a
+// 1-rps granularity effect, not a harsher curve: it drops FEWER requests at
+// every one of those rates, and 5 rps leaves the readable set because the
+// knee drops nothing there. The parked attempt of 2026-08-11 (7f0f6c1) found
+// 0% at every onset from 0.90 to 1.25, because the curve is not the lever:
+//   - Every Compute, DB, ALB and WAF queue is already bounded: Request.js
+//     admits into service.queue only below maxQueueSize || 20 and fails the
+//     rest as QUEUE_FULL.
+//   - The roll keys on occupancy and runs only after a job has held its slot
+//     for its whole processing time (Service.update). A dropped request has
+//     already cost the node what a served one costs, so drops never relieve
+//     load, and occupancy is a hockey stick in arrival rate near throughput:
+//     any curve on it goes from nothing to collapse across about one rps.
+//   - What finally sheds load is the breaker. On the knee at a fixed 7, 8 and
+//     10 rps (8 seeds, 60 s each) the Compute queue averages 1.1, 1.9 and 3.6
+//     and never reaches its cap of 20; the failures are OVERLOADED rolls and
+//     CIRCUIT_OPEN (388/343, 642/693 and 992/1,399), with zero QUEUE_FULL.
+// So the lever is admission (refuse at the door, so a drop frees capacity),
+// not the curve. That is the spec's step 4b, which these two targets move to.
 //
-// Runway (first drop -> reputation 50) on the ramp: median 33.4 s legacy,
-// 15.9 s knee; no seed reaches 60 s on either curve. At a fixed 7 rps it is
-// 20-40 s. Target >= 60 s: NOT MET, for the same reason.
+// Runway (first drop -> reputation 50) on the ramp, median over 128 seeds:
+// 24.0 s legacy, 23.1 s knee (the 8-seed 33.4 / 15.9 the first version
+// recorded was the same noise as above); 11 of 128 legacy runs and 4 of 128
+// knee runs reach 60 s. Target >= 60 s: NOT MET on either curve, for the same
+// reason; moved to step 4b.
 //
-// SS_SWEEP=1 re-measures the band-width table (about 10 s).
+// SS_SWEEP=1 re-measures the band-width table and the 128-seed time to death
+// at dt 0.1 and dt 1/60 (about 50 s together).
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from "vitest";
@@ -74,7 +107,12 @@ import {
   sweepAt,
   totalFailures,
 } from "../helpers/reference-board.mjs";
-import { formatGameTime, runSurvival } from "../helpers/survival-run.mjs";
+import {
+  formatGameTime,
+  runSurvival,
+  startSurvivalRun,
+  survivalFrame,
+} from "../helpers/survival-run.mjs";
 import { Request } from "../../src/entities/Request.js";
 import {
   KNEE_EXEMPT_TYPES,
@@ -89,8 +127,21 @@ const SHORT_TIMEOUT_MS = 20_000;
 const GATE_TIMEOUT_MS = 60_000;
 
 // main's median time to death over the 8 SEEDS, recorded by the B1 harness
-// (idle-player.test.mjs, v3.1 baseline). Printed beside the live legacy run.
+// (idle-player.test.mjs, v3.1 baseline). Printed beside the live legacy run
+// on the same 8 seeds, as the check that "legacy" here is main.
 const MAIN_MEDIAN_TTD_SEC = 112.0;
+
+// Extra seeds drawn from one fixed generator, so a gate can be widened
+// without anyone choosing seeds. The gate's 32 are the 8 SEEDS plus the
+// first 24 of these (fixed before measuring, not picked); SS_SWEEP plays 128.
+function seedsOf(count) {
+  const next = mulberry32(0x5eed32);
+  const extra = Array.from({ length: Math.max(0, count - SEEDS.length) }, () =>
+    Math.floor(next() * 0x10000)
+  );
+  return [...SEEDS, ...extra].slice(0, count);
+}
+const GATE_SEEDS = seedsOf(32);
 
 afterEach(() => {
   vi.useRealTimers();
@@ -393,75 +444,155 @@ describe("the leak battery: 20 rps for 120 s on the knee", () => {
 
 // ---------------------------------------------------------------------------
 // THE STOP-THE-LINE GATE (spec, "The biggest surviving risk"): time to death
-// on the standard survival ramp, fixed reference board, 8 seeds, within
-// +/-20% of main's. Both curves are played here on the same harness.
+// on the standard survival ramp, fixed reference board, within +/-20% of
+// main's. Both curves are played here on the same harness.
 // ---------------------------------------------------------------------------
-function rampRun(seed) {
+const RUNWAY_REPUTATION = 50;
+
+// One idle ramp run: when it ended, and the runway from the first dropped
+// request to reputation 50. At the harness's dt 0.1 this is runSurvival, the
+// B1 harness itself; another dt drives the same survivalFrame() directly
+// (runSurvival pins dt), with the same start and the same game-over rule.
+function rampRun(seed, dt = null) {
   let firstDropAt = null;
   let rep50At = null;
-  const r = runSurvival({
-    seed,
-    onFrame: (state) => {
-      if (firstDropAt === null && totalFailures() > 0) firstDropAt = state.elapsedGameTime;
-      if (rep50At === null && firstDropAt !== null && state.reputation <= 50) {
-        rep50At = state.elapsedGameTime;
+  const watch = (state) => {
+    if (firstDropAt === null && totalFailures() > 0) firstDropAt = state.elapsedGameTime;
+    if (rep50At === null && firstDropAt !== null && state.reputation <= RUNWAY_REPUTATION) {
+      rep50At = state.elapsedGameTime;
+    }
+  };
+  let endSec;
+  let survived;
+  if (dt === null) {
+    const r = runSurvival({ seed, onFrame: watch });
+    endSec = r.endSec;
+    survived = r.survived;
+  } else {
+    const { restoreRandom } = startSurvivalRun({ seed });
+    try {
+      survived = true;
+      const frames = Math.round((25 * 60) / dt);
+      for (let n = 0; n < frames; n++) {
+        const over = survivalFrame(dt);
+        watch(STATE);
+        if (over) {
+          survived = false;
+          break;
+        }
       }
-    },
-  });
+      endSec = STATE.elapsedGameTime;
+    } finally {
+      restoreRandom();
+    }
+  }
   return {
     seed,
-    endSec: r.endSec,
-    survived: r.survived,
+    endSec,
+    survived,
     runwaySec: firstDropAt !== null && rep50At !== null ? rep50At - firstDropAt : null,
   };
 }
+
+const meanOf = (values) => values.reduce((a, b) => a + b, 0) / values.length;
+const ends = (runs) => runs.map((r) => r.endSec);
+const runways = (runs) => runs.map((r) => r.runwaySec ?? 0);
 
 describe("THE STOP-THE-LINE GATE: time to death within +/-20% of main", () => {
   let knee;
   let legacy;
 
   beforeAll(() => {
-    knee = SEEDS.map(rampRun);
-    legacy = withLegacyCurve(() => SEEDS.map(rampRun));
+    knee = GATE_SEEDS.map((seed) => rampRun(seed));
+    legacy = withLegacyCurve(() => GATE_SEEDS.map((seed) => rampRun(seed)));
   }, GATE_TIMEOUT_MS);
 
-  it("the idle reference board dies within 20% of the shipped curve's time, 8 seeds", () => {
-    const med = (runs) => medianOf(runs.map((r) => r.endSec));
-    const kneeMed = med(knee);
-    const legacyMed = med(legacy);
-    const runway = (runs) => medianOf(runs.map((r) => r.runwaySec ?? 0));
-    const rows = SEEDS.map(
+  it("the idle reference board's mean time to death over 32 seeds is within 20% of the shipped curve's", () => {
+    // MEANS over 32 seeds, not the median of 8: times to death are lumpy
+    // (early event deaths, later ramp deaths) and an 8-seed median falls
+    // between the lumps and swings from 0.80 to 1.22 on the same code (see
+    // the header). The 8-seed median is still printed, beside main's
+    // recorded number, as the check that "legacy" is main.
+    const kneeMean = meanOf(ends(knee));
+    const legacyMean = meanOf(ends(legacy));
+    const ratio = kneeMean / legacyMean;
+    const first8 = (runs) => runs.slice(0, SEEDS.length);
+    const rows = GATE_SEEDS.map(
       (s, i) =>
         `0x${s.toString(16).padStart(4, "0")}  legacy ${formatGameTime(legacy[i].endSec)}` +
         `  knee ${formatGameTime(knee[i].endSec)}` +
         `  runway ${(legacy[i].runwaySec ?? 0).toFixed(1)} / ${(knee[i].runwaySec ?? 0).toFixed(1)} s`
     );
     console.log(
-      "\ntime to death, idle reference board, 8 seeds\n" +
+      `\ntime to death, idle reference board, ${GATE_SEEDS.length} seeds (dt 0.1)\n` +
         rows.join("\n") +
-        `\nmedian  legacy ${legacyMed.toFixed(1)} s (main recorded ${MAIN_MEDIAN_TTD_SEC.toFixed(1)} s)` +
-        `  knee ${kneeMed.toFixed(1)} s  ratio ${(kneeMed / legacyMed).toFixed(3)}` +
-        `\nmedian runway (first drop -> rep 50)  legacy ${runway(legacy).toFixed(1)} s  knee ${runway(knee).toFixed(1)} s`
+        `\nmean    legacy ${legacyMean.toFixed(1)} s  knee ${kneeMean.toFixed(1)} s  ratio ${ratio.toFixed(3)}  <- the gate` +
+        `\nmedian  legacy ${medianOf(ends(legacy)).toFixed(1)} s  knee ${medianOf(ends(knee)).toFixed(1)} s` +
+        `  ratio ${(medianOf(ends(knee)) / medianOf(ends(legacy))).toFixed(3)}` +
+        `\nfirst 8 seeds, median  legacy ${medianOf(ends(first8(legacy))).toFixed(1)} s` +
+        ` (main recorded ${MAIN_MEDIAN_TTD_SEC.toFixed(1)} s)  knee ${medianOf(ends(first8(knee))).toFixed(1)} s` +
+        `\nmedian runway (first drop -> rep ${RUNWAY_REPUTATION})  legacy ${medianOf(runways(legacy)).toFixed(1)} s` +
+        `  knee ${medianOf(runways(knee)).toFixed(1)} s`
     );
 
+    expect(GATE_SEEDS).toHaveLength(32);
+    expect(new Set(GATE_SEEDS).size).toBe(32);
     expect(knee.every((r) => !r.survived)).toBe(true);
     expect(legacy.every((r) => !r.survived)).toBe(true);
-    expect(kneeMed / legacyMed).toBeGreaterThanOrEqual(0.8);
-    expect(kneeMed / legacyMed).toBeLessThanOrEqual(1.2);
+    expect(ratio).toBeGreaterThanOrEqual(0.8);
+    expect(ratio).toBeLessThanOrEqual(1.2);
   }, GATE_TIMEOUT_MS);
 });
 
 // ---------------------------------------------------------------------------
-// Measured, NOT met at step 4 (see the header). Recorded as todo so the
-// requirement stays visible; SS_SWEEP=1 re-measures the band table.
+// NOT met at step 4 and moved to the spec's step 4b (see the header): the
+// lever is queue admission, not the failure curve. Recorded as todo so the
+// requirements stay visible; SS_SWEEP=1 re-measures both.
 // ---------------------------------------------------------------------------
-describe("the readable band (measured; targets not met by the knee alone)", () => {
+describe("the readable band (moved to step 4b: admission, not the curve)", () => {
   it.todo(
-    "band width >= 20% of collapse RPS over 8 seeds: NOT MET, knee 0% (readable 6 rps, collapse 8 rps) vs legacy 12.5% (5-6 rps, 8 rps)"
+    "step 4b: band width >= 20% of collapse RPS over 8 seeds (knee 0%, legacy 12.5%: readable 6 vs 5-6 rps, collapse 8 rps on both)"
   );
   it.todo(
-    ">= 60 s runway from first drop to reputation 50: NOT MET, ramp median knee 15.9 s vs legacy 33.4 s, best seed 54.9 s"
+    "step 4b: >= 60 s runway from first drop to reputation 50 (128-seed ramp median: knee 23.1 s, legacy 24.0 s)"
   );
+
+  it.skipIf(!SWEEP)("SS_SWEEP: time to death over 128 seeds, dt 0.1 and dt 1/60", () => {
+    const seeds = seedsOf(128);
+    const lines = [];
+    for (const [label, dt] of [
+      ["dt 0.1", null],
+      ["dt 1/60", 1 / 60],
+    ]) {
+      const k = seeds.map((seed) => rampRun(seed, dt));
+      const l = withLegacyCurve(() => seeds.map((seed) => rampRun(seed, dt)));
+      const diff = k.map((r, i) => r.endSec - l[i].endSec);
+      const mean = meanOf(diff);
+      const se = Math.sqrt(diff.reduce((s, d) => s + (d - mean) ** 2, 0) / (diff.length - 1) / diff.length);
+      const blocks = (size, stat) => {
+        const out = [];
+        for (let i = 0; i + size <= seeds.length; i += size) {
+          const kb = ends(k.slice(i, i + size));
+          const lb = ends(l.slice(i, i + size));
+          out.push(stat(kb) / stat(lb));
+        }
+        return `${Math.min(...out).toFixed(3)}-${Math.max(...out).toFixed(3)}`;
+      };
+      const reach60 = (runs) => runs.filter((r) => (r.runwaySec ?? 0) >= 60).length;
+      lines.push(
+        `${label}: mean legacy ${meanOf(ends(l)).toFixed(1)} s  knee ${meanOf(ends(k)).toFixed(1)} s` +
+          `  paired diff ${mean.toFixed(1)} +/- ${se.toFixed(1)} s (1 SE)` +
+          `\n  median legacy ${medianOf(ends(l)).toFixed(1)} s  knee ${medianOf(ends(k)).toFixed(1)} s` +
+          `\n  8-seed blocks, median ratio ${blocks(8, medianOf)}; 32-seed blocks, mean ratio ${blocks(32, meanOf)}` +
+          `\n  runway median legacy ${medianOf(runways(l)).toFixed(1)} s  knee ${medianOf(runways(k)).toFixed(1)} s;` +
+          ` reaching 60 s: legacy ${reach60(l)}/128  knee ${reach60(k)}/128`
+      );
+      expect(k.every((r) => !r.survived)).toBe(true);
+      expect(meanOf(ends(k)) / meanOf(ends(l))).toBeGreaterThanOrEqual(0.8);
+      expect(meanOf(ends(k)) / meanOf(ends(l))).toBeLessThanOrEqual(1.2);
+    }
+    console.log("\ntime to death, idle reference board, 128 seeds\n" + lines.join("\n"));
+  }, 300_000);
 
   it.skipIf(!SWEEP)("SS_SWEEP: band width over 8 seeds, knee vs legacy", () => {
     const RPS = [4, 5, 6, 7, 8, 9, 10, 12];
