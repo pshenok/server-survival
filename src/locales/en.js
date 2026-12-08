@@ -1024,7 +1024,7 @@ export const EN_TRANSLATIONS = {
     "oncall_replace": "Replace · ${cost}",
     "oncall_replace_no_money": "Not enough money: Replace costs ${cost}.",
     "oncall_fixed": "Fixed in {s}s.",
-    "oncall_more": "+{n} more pages",
+    "oncall_more": "More pages: {n}",
     "oncall_show_node": "Show {type} on the board",
     "oncall_down_title": "PAGE · {type} is down",
     "oncall_down_body": "It stays down until you repair it.",

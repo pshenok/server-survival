@@ -1058,7 +1058,7 @@ export const HI_TRANSLATIONS = {
     "oncall_replace": "बदलें · ${cost}",
     "oncall_replace_no_money": "पैसे कम हैं: बदलने में ${cost} लगेंगे।",
     "oncall_fixed": "{s}s में ठीक हुआ।",
-    "oncall_more": "+{n} और पेज",
+    "oncall_more": "और पेज: {n}",
     "oncall_show_node": "बोर्ड पर {type} दिखाएँ",
     "oncall_down_title": "पेज · {type} बंद है",
     "oncall_down_body": "जब तक आप इसे रिपेयर नहीं करते, यह बंद रहेगा।",

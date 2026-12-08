@@ -1023,7 +1023,7 @@ export const IT_TRANSLATIONS = {
     "oncall_replace": "Sostituisci · ${cost}",
     "oncall_replace_no_money": "Soldi insufficienti: sostituire costa ${cost}.",
     "oncall_fixed": "Risolto in {s}s.",
-    "oncall_more": "+{n} altri avvisi",
+    "oncall_more": "Altri avvisi: {n}",
     "oncall_show_node": "Mostra {type} sul tabellone",
     "oncall_down_title": "AVVISO · {type} è giù",
     "oncall_down_body": "Resta giù finché non lo ripari.",

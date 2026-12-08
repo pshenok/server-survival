@@ -598,6 +598,13 @@ body.event-active {
   z-index: 5;
   width: 18rem;
   max-width: 100%;
+  /* Never taller than the right column less 4rem, so three cards and the
+     runbook on a 720px laptop scroll inside the stack instead of pinning the
+     oldest card's buttons, and every panel under the stack, out of reach. */
+  max-height: calc(100vh - 1rem - var(--hud-top) - var(--hud-bottom) - 4rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -606,6 +613,12 @@ body.event-active {
 
 .oncall-stack[hidden] {
   display: none !important;
+}
+
+/* Under the cap a card keeps its height and the stack scrolls; a flex item
+   would otherwise shrink and clip its second button. */
+.oncall-stack > * {
+  flex-shrink: 0;
 }
 
 .oc-card {
