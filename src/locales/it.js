@@ -845,7 +845,7 @@ export const IT_TRANSLATIONS = {
     "obj_10_speedrun": "Completa in meno di 72s",
     // -- Level 11: Defense in Depth --
     "level_11_title": "Difesa in Profondità",
-    "level_11_scenario": "Un'ondata DDoS è in arrivo — 70% di traffico malevolo. Un solo Firewall non basta; serve una difesa a strati.",
+    "level_11_scenario": "Un'ondata DDoS è in arrivo — 70% di traffico malevolo. Un Firewall la ferma alla porta; l'API Gateway è lo strato sottostante e limita i picchi che un filtro non valuta. Il bonus richiede entrambi.",
     "level_11_learn": "Il WAF blocca il MALEVOLO senza appello. L'API Gateway limita i picchi legittimi. Insieme formano una difesa a strati.",
     "level_11_debrief": "I MALEVOLI che passano costano 5× più dei fallimenti. Il WAF non è negoziabile per qualsiasi sistema in produzione.",
     "obj_11_survive_60s": "Sopravvivi 60 secondi",

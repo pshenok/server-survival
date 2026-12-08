@@ -845,7 +845,7 @@ export const ZH_TRANSLATIONS = {
     "obj_10_speedrun": "72 秒内完成",
     // -- Level 11: Defense in Depth --
     "level_11_title": "纵深防御",
-    "level_11_scenario": "一波 DDoS 正在逼近——70% 是恶意流量。单个防火墙不够用；你需要层层设防。",
+    "level_11_scenario": "一波 DDoS 正在逼近——70% 是恶意流量。防火墙在门口挡住它；API 网关是其后的第二层，对防火墙放行的合法流量尖峰限流。奖励目标要求两者兼备。",
     "level_11_learn": "防火墙硬性拦截 MALICIOUS。API 网关对合法的流量尖峰限流。两者叠加，构成层层递进的纵深防御。",
     "level_11_debrief": "MALICIOUS 漏网的代价是普通失败的 5 倍。对任何生产系统而言，防火墙没有商量的余地。",
     "obj_11_survive_60s": "存活 60 秒",

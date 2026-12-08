@@ -845,7 +845,7 @@ export const DE_TRANSLATIONS = {
     "obj_10_speedrun": "Schaffe es unter 72s",
     // -- Level 11: Defense in Depth --
     "level_11_title": "Gestaffelte Verteidigung",
-    "level_11_scenario": "Eine DDoS-Welle rollt an — 70% bösartiger Traffic. Eine einzelne Firewall reicht nicht; du brauchst Verteidigung in Schichten.",
+    "level_11_scenario": "Eine DDoS-Welle rollt an — 70% bösartiger Traffic. Eine Firewall hält sie an der Tür auf; das API Gateway ist die Schicht darunter und drosselt die Spitzen, die ein Filter nicht bewertet. Der Bonus verlangt beide.",
     "level_11_learn": "Die WAF blockiert MALICIOUS hart. Das API Gateway drosselt legitime Spitzen. Zusammen bilden sie eine gestaffelte Verteidigung.",
     "level_11_debrief": "MALICIOUS-Lecks sind 5× schlimmer als Fehler. Eine WAF ist für jedes Produktionssystem nicht verhandelbar.",
     "obj_11_survive_60s": "Überlebe 60 Sekunden",

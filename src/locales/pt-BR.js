@@ -845,7 +845,7 @@ export const PT_BR_TRANSLATIONS = {
     "obj_10_speedrun": "Conclua em menos de 72s",
     // -- Level 11: Defense in Depth --
     "level_11_title": "Defesa em Profundidade",
-    "level_11_scenario": "Uma onda de DDoS está a caminho — 70% de tráfego malicioso. Um único Firewall não basta; você precisa de defesa em camadas.",
+    "level_11_scenario": "Uma onda de DDoS está a caminho — 70% de tráfego malicioso. Um Firewall a barra na porta; o API Gateway é a camada abaixo dele, limitando os picos que um filtro não julga. O bônus pede os dois.",
     "level_11_learn": "O WAF bloqueia MALICIOUS de vez. O API Gateway limita os picos legítimos. Juntos, formam uma defesa em camadas.",
     "level_11_debrief": "Vazamentos MALICIOUS são 5× piores que falhas. WAF é inegociável em qualquer sistema de produção.",
     "obj_11_survive_60s": "Sobreviva 60 segundos",
