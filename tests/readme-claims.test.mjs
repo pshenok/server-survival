@@ -60,6 +60,18 @@ describe("the README's numbers are the game's numbers", () => {
         expect(Number(m[2]) / 100).toBeCloseTo(CONFIG.autoscaling.scaleInUtil, 10);
     });
 
+    it("describes survival's autoscaling on the smoothed load (#74 step 5)", () => {
+        const m = claim(
+            /it boots an instance at (\d+)%, before requests start dropping at (\d+)%, and retires one only when the fleet left behind would still sit under (\d+)%/,
+            "survival autoscaling"
+        );
+        const { survivalTargetUtil, survivalScaleInUtil } = CONFIG.autoscaling;
+        // Both are in smoothedLoad, where 0.5 is 100% of capacity.
+        expect(Number(m[1]) / 100).toBeCloseTo(survivalTargetUtil * 2, 10);
+        expect(Number(m[2]) / 100).toBeCloseTo(CONFIG.load.failureOnsetUtil, 10);
+        expect(Number(m[3]) / 100).toBeCloseTo(survivalScaleInUtil * 2, 10);
+    });
+
     it("describes survival's failure knee (#74 step 4)", () => {
         const m = claim(
             /starts dropping requests at (\d+)% of its capacity, a few at first, rising to 1 in (\d+) at (\d+)%/,

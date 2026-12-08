@@ -349,6 +349,60 @@ The change is to **admission, not to the curve**. The knee stays as built.
   - Zero breaker trips inside the band, re-checked against `tripErrorRate`
     0.5 because the breaker reads the new drops.
 
+## Step 5 as built (v3.2 "On Call", 2026-12-08)
+
+Section 7 as written, plus three survival rules and one rescale it did not
+have. `scalingRules()` in `src/sim/autoscaling.js` switches on the mode, as
+the knee does. Campaign and sandbox keep `totalLoad` against 0.7 / 0.3 with
+the 2 s hold, byte for byte: Level 16 replays the fleet decisions it made
+before this step, at the same game times, on four seeds. Survival reads
+`smoothedLoad` against `survivalTargetUtil` 0.375 and `survivalScaleInUtil`
+0.20. Queue pressure is unchanged: same threshold, same half-threshold
+scale-in gate. It shares the survival holds, because it feeds the same
+accumulator. The tests are `tests/sim/asg-smoothed-load.test.mjs`.
+
+**Section 7's pair alone failed both of its own tests.** Reference board,
+ASG on its Compute:
+
+| | main | §7 pair only | as built |
+|---|---|---|---|
+| steady 5 rps, scaling actions in 180 s (5 seeds) | 0-3, one seed flaps | 5-15, every seed flaps | 1 each, none closer than 20 s |
+| first boot on the plain RPS ramp, util at that frame (32 seeds) | 1.27-1.97; all 32 reach 0.90 first | 0.76-1.11; 14 reach 0.90 first | 0.75-0.89; none |
+
+What was added, and why:
+
+- **A retire guard.** A ready instance retires only if the fleet left
+  behind would still read under 0.20 (util × n / (n − 1)). Section 7 claimed
+  the 0.375 / 0.20 gap preserves hysteresis, but it does not at two
+  instances: 0.20 × 2 = 0.40 is over 0.375, so a two-instance fleet under
+  0.20 retires into one instance already over the target and boots it again.
+  A looser guard (the smaller fleet only has to stay under the target) still
+  flapped, at 5-16 actions in 180 s, because the jitter left in the mean
+  carried the single instance back over 0.375. In effect a fleet of n
+  retires below 0.20 × (n − 1) / n: 0.10 at two instances, 0.15 at four.
+- **A 0.5 s scale-out hold instead of 2 s.** The signal is already a 2.5 s
+  trailing mean, which is the reason section 6 cut the alert's hold from 3 s
+  to 1 s. Stacked on top of the mean, the 2 s hold kept being reset by
+  jitter while the trend climbed through the 90% onset.
+- **A 10 s scale-in hold.** Out fast, in slow, as real target tracking
+  does. With the guard and the short out-hold alone, a 4 rps board cycled
+  1 → 2 → 1 with gaps under 20 s on 6 of 16 seeds.
+- **`smoothedLoad` is rescaled by old / new whenever the ready fleet changes
+  size, in every mode.** Both signals divide by the ready count, but the
+  mean kept the old fleet's reading for about 2.5 s. After a boot became
+  ready, the ASG still read the node as over its target and booted a third
+  instance it did not need (1 → 2 → 3 → 2 at 6-7 rps), and the knee kept
+  rolling the old load. Outside survival, `smoothedLoad` feeds only the
+  ring, the alert and the run report, so campaign simulation is unchanged.
+
+**What it does to a run.** On the idle-player arm (b) board (reference board
++ ASG + auto-repair, nobody playing), median time to game over over 8 seeds
+went from 1:49 to 4:34, and the largest fleet from 2 to 4-5. Boards without an
+ASG do not move. The fleet_of_four proof was re-proven. Its old run held
+12 rps from a cold start, where 3 instances are the right size, and reached 4
+only by overshooting. Its new run follows a 6 → 16 rps climb to 4 instances
+with reputation at 100.
+
 ## The biggest surviving risk
 
 **The amendment may make the game too easy — #74 from the other side.** Every

@@ -26,6 +26,9 @@
 // The gap between the two thresholds is the hysteresis that stops a fleet
 // from flapping; cooldownSec caps how fast the fleet can change at all.
 //
+// Survival scales on a different signal with different rules (#74 knee step
+// 5): see scalingRules(). Campaign and sandbox keep the rules above exactly.
+//
 // State lives on the Service instance (initAutoscaling seeds it for every
 // service, so capacity/upkeep math is uniform):
 //   asgEnabled  bool     — ASG mode on (Compute only)
@@ -95,6 +98,99 @@ function upstreamQueuePressure(service) {
     return pressure;
 }
 
+// What the engine scales on, by mode. A SWITCH on the mode, like the failure
+// knee's in Service.update, never a gate:
+//
+//   campaign, sandbox   totalLoad vs targetUtil 0.7 / scaleInUtil 0.3, both
+//                       held for sustainSec. Byte for byte what shipped:
+//                       levels such as L16 were tuned against it, and the sim
+//                       suite, which defaults to sandbox, is sandbox's spec.
+//   survival            smoothedLoad vs survivalTargetUtil 0.375 (75% of
+//                       rated capacity) / survivalScaleInUtil 0.20 (40%),
+//                       with the three changes below.
+//
+// Why survival moved (knee spec section 7): totalLoad is instantaneous, its
+// numerator is a whole job count, and 0.7 of it is 140% of rated capacity. A
+// fleet scaled out only after its node was already dropping requests, and
+// retired the new instance the moment the noisy signal dipped under 0.3: the
+// 1<->2 flap. smoothedLoad is the same ratio through a 2.5 s trailing mean.
+//
+// The spec's two thresholds alone made the flap WORSE, not better: on the
+// reference board at a steady 5 rps it went from 0-3 scaling actions in 180 s
+// (5 seeds) to 5-15, as close as 5 s apart. Three changes fix that, and each
+// is measured in tests/sim/asg-smoothed-load.test.mjs:
+//
+//   1. Retire a READY instance only if the fleet left behind would still read
+//      under survivalScaleInUtil: util x n / (n - 1) < 0.20. The pair alone
+//      cannot hold a fleet still: 0.20 x 2 = 0.40 is ABOVE the 0.375 target,
+//      so a two-instance fleet under 0.20 retires into a single instance
+//      that is already over the target and boots it straight back. Guarding
+//      only against that (the smaller fleet must stay under the TARGET) did
+//      not help: the jitter left in the mean carried the single instance back
+//      over 0.375 within seconds (still 5-16 actions in 180 s). The smaller
+//      fleet has to land under the low watermark, so in effect a fleet of n
+//      retires below 0.20 x (n - 1) / n: 0.10 at two instances, 0.15 at
+//      four. Cancelling a boot that is still warming changes no capacity, so
+//      it is not guarded.
+//   2. Scale out after survivalSustainSec 0.5 s over the target, not 2 s.
+//      The signal is already a 2.5 s trailing mean (the Monitoring alert's
+//      hold was cut from 3 s to 1 s for the same reason). With 2 s stacked on
+//      top, the leftover jitter kept resetting the hold, and on the plain RPS
+//      ramp the Compute reached the knee's 90% onset before its first boot
+//      on 14 of 32 seeds (0 of 32 with 0.5 s).
+//   3. Scale in after survivalScaleInSustainSec 10 s under the threshold:
+//      out fast, in slow, as real target tracking does. A two-second dip of a
+//      noisy mean is not a quiet period.
+//
+// The fourth piece lives in setReadyInstances(): smoothedLoad follows the
+// fleet size, in every mode, because both signals are per READY instance.
+function scalingRules(service) {
+    const cfg = CONFIG.autoscaling;
+    if (STATE.gameMode === "survival") {
+        return {
+            util: service.smoothedLoad || 0,
+            targetUtil: cfg.survivalTargetUtil,
+            scaleInUtil: cfg.survivalScaleInUtil,
+            scaleOutSustainSec: cfg.survivalSustainSec,
+            scaleInSustainSec: cfg.survivalScaleInSustainSec,
+            guardRetire: true,
+        };
+    }
+    return {
+        util: service.totalLoad,
+        targetUtil: cfg.targetUtil,
+        scaleInUtil: cfg.scaleInUtil,
+        scaleOutSustainSec: cfg.sustainSec,
+        scaleInSustainSec: cfg.sustainSec,
+        guardRetire: false,
+    };
+}
+
+// What the fleet would read after the next scale-in. Retiring a ready
+// instance spreads the same work over one fewer; cancelling a warming boot
+// (scale-in pops those first) leaves the ready capacity as it is.
+function utilAfterScaleIn(service, util) {
+    const ready = service.instances || 1;
+    if (service.warming.length > 0 || ready <= 1) return util;
+    return (util * ready) / (ready - 1);
+}
+
+// Change the READY instance count. totalLoad divides by it, so it moves the
+// moment the fleet does; smoothedLoad is that ratio's trailing mean, and on
+// its own it would keep the old fleet's reading for seconds. After a boot
+// became ready, survival's ASG then saw a node still over its target and
+// booted a third instance it did not need (a 1->2->3->2 overshoot at 6-7 rps
+// on the reference board), and the knee kept rolling the old load. Rescaling
+// the mean by old/new keeps it the trailing mean of the work in the node over
+// the capacity it has NOW. In campaign and sandbox smoothedLoad feeds only
+// the load ring, the Monitoring alert and the run report, not the sim.
+function setReadyInstances(service, next) {
+    const prev = service.instances || 1;
+    if (next === prev) return;
+    if (service.smoothedLoad) service.smoothedLoad *= prev / next;
+    service.instances = next;
+}
+
 // Seeded from the Service constructor for EVERY type. Non-compute services
 // keep asgEnabled false and instances 1 forever, which makes the instance
 // multiplier in getEffectiveCapacity/totalLoad a no-op for them.
@@ -126,7 +222,7 @@ function toggleAutoscaling(service) {
     if (!canAutoscale(service)) return false;
     service.asgEnabled = !service.asgEnabled;
     if (!service.asgEnabled) {
-        service.instances = 1;
+        setReadyInstances(service, 1);
         service.warming = [];
     }
     service.asgAbove = 0;
@@ -154,30 +250,39 @@ function updateAutoscaling(service, dt) {
         service.warming[i].remaining -= dt;
         if (service.warming[i].remaining <= 0) {
             service.warming.splice(i, 1);
-            service.instances++;
+            setReadyInstances(service, (service.instances || 1) + 1);
             changed = true;
         }
     }
 
     service.asgCooldown = Math.max(0, service.asgCooldown - dt);
 
-    // Utilization of the CURRENT ready fleet — totalLoad already divides by
-    // the instance count, so a fleet at half load reads 0.5 no matter how
-    // wide it is. That is what makes scale-in possible at all.
-    const util = service.totalLoad;
+    // Utilization of the CURRENT ready fleet — both load signals divide by
+    // the instance count, so a fleet at half load reads half no matter how
+    // wide it is. That is what makes scale-in possible at all. Which signal,
+    // which thresholds and which holds depend on the mode: scalingRules().
+    const rules = scalingRules(service);
+    const { util, targetUtil, scaleInUtil } = rules;
     // Second signal (#220): a pull-based fleet never looks busy however deep
     // the upstream queue gets, so queue pressure feeds the SAME accumulator
-    // as utilization — one state machine, two reasons to grow.
+    // as utilization — one state machine, two reasons to grow. It is the
+    // same in every mode.
     const pressureThreshold = cfg.queuePressureThreshold ?? 0.5;
     const queuePressure = upstreamQueuePressure(service);
-    if (util > cfg.targetUtil || queuePressure > pressureThreshold) {
+    if (util > targetUtil || queuePressure > pressureThreshold) {
         service.asgAbove += dt;
         service.asgBelow = 0;
-    } else if (util < cfg.scaleInUtil && queuePressure < pressureThreshold / 2) {
+    } else if (
+        util < scaleInUtil &&
+        queuePressure < pressureThreshold / 2 &&
+        (!rules.guardRetire || utilAfterScaleIn(service, util) < scaleInUtil)
+    ) {
         // Scale-in demands BOTH quiet: half the threshold is the queue-side
         // hysteresis gap — without it the fleet scales out on pressure,
         // drains a little, still reads util 0 and immediately retires the
-        // instance it just booted.
+        // instance it just booted. Survival also demands that the smaller
+        // fleet would still be quiet (guard 1 in scalingRules); a fleet that
+        // fails that check is inside the band and holds its size.
         service.asgBelow += dt;
         service.asgAbove = 0;
     } else {
@@ -188,17 +293,17 @@ function updateAutoscaling(service, dt) {
 
     if (service.asgCooldown <= 0) {
         const total = instanceCount(service);
-        if (service.asgAbove >= cfg.sustainSec && total < cfg.maxInstances) {
+        if (service.asgAbove >= rules.scaleOutSustainSec && total < cfg.maxInstances) {
             service.warming.push({ remaining: warmupFor(service) });
             service.asgAbove = 0;
             service.asgCooldown = cfg.cooldownSec;
             service.lastScaleAt = STATE.elapsedGameTime || 0;
             changed = true;
-        } else if (service.asgBelow >= cfg.sustainSec && total > cfg.minInstances) {
+        } else if (service.asgBelow >= rules.scaleInSustainSec && total > cfg.minInstances) {
             // Newest first: cancel a boot in progress before retiring a
             // healthy ready instance (and never drop below minInstances).
             if (service.warming.length > 0) service.warming.pop();
-            else service.instances--;
+            else setReadyInstances(service, service.instances - 1);
             service.asgBelow = 0;
             service.asgCooldown = cfg.cooldownSec;
             service.lastScaleAt = STATE.elapsedGameTime || 0;
@@ -290,6 +395,7 @@ export {
     initAutoscaling,
     instanceCount,
     refreshSatellites,
+    scalingRules,
     toggleAutoscaling,
     updateAutoscaling,
     upkeepInstanceFactor,

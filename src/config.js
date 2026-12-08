@@ -768,6 +768,16 @@ export const CONFIG = {
   autoscaling: {
     targetUtil: 0.7, // scale out above this sustained utilization
     scaleInUtil: 0.3, // scale in below this (hysteresis gap prevents flapping)
+    // Survival's rules (#74 knee step 5): the pair below is read against
+    // smoothedLoad instead of totalLoad, where 0.5 is 100% of rated capacity,
+    // so 0.375 is 75% (the boot is warm before the knee's 90% onset) and 0.20
+    // is 40%. Campaign and sandbox keep targetUtil/scaleInUtil and sustainSec
+    // unchanged. Why the holds differ, and the guard that keeps 0.20 x 2 from
+    // re-crossing 0.375: scalingRules() in sim/autoscaling.js.
+    survivalTargetUtil: 0.375,
+    survivalScaleInUtil: 0.2,
+    survivalSustainSec: 0.5, // scale-out hold: the mean already smooths 2.5 s
+    survivalScaleInSustainSec: 10, // scale-in hold: out fast, in slow
     cooldownSec: 5, // minimum game-time between two scaling actions
     warmupSec: 3, // cold start: a new instance carries no traffic until then
     // Container Cluster (#198) reuses this whole engine but boots a NODE POOL,
