@@ -259,6 +259,14 @@ describe("the idle player today (v3.1 baseline, recorded, not a target)", () => 
 });
 
 describe("the survival-run harness", () => {
+  it("prints game time rounded to tenths, never a 60th second", () => {
+    expect(formatGameTime(1499.9999999997312)).toBe("25:00.0");
+    expect(formatGameTime(119.99999999999746)).toBe("2:00.0");
+    expect(formatGameTime(119.96)).toBe("2:00.0");
+    expect(formatGameTime(112)).toBe("1:52.0");
+    expect(formatGameTime(54.9)).toBe("0:54.9");
+  });
+
   it("SANITY: a board with no Compute loses quickly, and to the missing route", () => {
     const idleMedian = medianOf(results.idle.map((x) => x.report.endSec));
     const runs = [];

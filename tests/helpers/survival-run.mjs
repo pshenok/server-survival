@@ -308,8 +308,12 @@ export function runSurvival({
 
 /** Game seconds as m:ss.s, the precision a ±20% time-to-death gate needs. */
 export function formatGameTime(sec) {
-  const m = Math.floor(sec / 60);
-  const rest = (sec - m * 60).toFixed(1).padStart(4, "0");
+  // Round to tenths first: elapsedGameTime sums 0.1 per frame and drifts just
+  // under whole minutes (1499.99999... at the 25:00 cap), which would print
+  // as "24:60.0".
+  const tenths = Math.round(sec * 10);
+  const m = Math.floor(tenths / 600);
+  const rest = ((tenths - m * 600) / 10).toFixed(1).padStart(4, "0");
   return `${m}:${rest}`;
 }
 
