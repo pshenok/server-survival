@@ -14,6 +14,8 @@
 //     surge instance included) and drawn satellites. Mid-warning, mid-failing,
 //     mid-crash, mid-restart while the surge instance boots and mid-roll once
 //     it is up, a restart the runbook started (it closes as the runbook's),
+//     a page the runbook held (phase C unit 5: it stays held and the
+//     player's through the load, the runbook never touching it),
 //     and Node down, down and repairing slowly, and (phase C unit 3) in its
 //     warning (pulled on the original's frame, the outage at the pull) and
 //     repaired in place (in rotation through the load). One of them runs a schedule
@@ -303,22 +305,51 @@ describe("a save keeps the open pages, and a load picks them up where they were"
     });
 
     it("with the runbook: it stays bought, and a restart it started closes as the runbook's", () => {
-        const { lone } = buildBoard();
+        const { fleet } = buildBoard();
         expect(buyRunbook()).toBe(true);
-        const page = openLeakPage(lone);
-        // The runbook acts at 50% capacity, 13.3 s into the 20 s fall from
-        // 100% to 25%: a lone node, so 6 s offline from there.
-        advance(LEAK.warningSec + 14);
+        const page = openLeakPage(fleet);
+        // C5: the runbook acts at the alert, which with the board's
+        // Monitoring is the warning, on the frame the page is first ticked,
+        // and only where there is a spare: the fleet of two, with room for
+        // its surge instance. Saved while the surge instance boots.
+        advance(1);
         expect(page.phase).toBe("restarting");
         expect(page.byRunbook).toBe(true);
-        const trip = roundTrip(LEAK.restartSec);
+        expect(page.surge).toBe(true);
+        expect(page.surgeLeft).toBeGreaterThan(0);
+        const trip = roundTrip(CONFIG.autoscaling.warmupSec + 2 * LEAK.restartSec);
         expectSameRun(trip);
         expect(trip.loaded.runbook).toBe(true);
-        expect(trip.loaded.pages[0]).toMatchObject({ phase: "restarting", byRunbook: true, offline: true });
+        expect(trip.loaded.pages[0]).toMatchObject({ phase: "restarting", byRunbook: true, surge: true, offline: false });
         const end = trip.second.at(-1);
         expect(end.pages).toEqual([]);
         expect(end.stats.runbookFixes).toBe(1);
         expect(end.stats.fixed).toBe(1);
+    });
+
+    it("a page the runbook held (C5): still held after the load, the player's, on to its crash; the runbook never acts on it", () => {
+        const { lone } = buildBoard();
+        expect(buyRunbook()).toBe(true);
+        const page = openLeakPage(lone);
+        // A lone node: at the alert (the warning, with Monitoring) the runbook
+        // finds no spare and holds.
+        advance(5);
+        expect(page).toMatchObject({ phase: "warning", runbookHeld: true, byRunbook: false });
+        const trip = roundTrip(LEAK.warningSec + LEAK.rampSec + LEAK.oomSec);
+        expectSameRun(trip);
+        expect(trip.saved.pages[0].runbookHeld).toBe(true);
+        expect(trip.loaded.pages[0]).toMatchObject({ phase: "warning", runbookHeld: true, byRunbook: false });
+        // The loaded page runs on as the player's: failing, then the crash,
+        // never restarting, and still held.
+        expect(phasesSeen(trip.second, page.id)).toEqual(["warning", "failing", "crashed"]);
+        const end = trip.second.at(-1);
+        expect(end.pages[0]).toMatchObject({ runbookHeld: true, byRunbook: false, crashes: 1 });
+        expect(end.stats.runbookFixes).toBe(0);
+        // The card says so after the load.
+        syncOnCallUI(0);
+        const card = getOnCallCards().find((r) => r.page === STATE.pager.pages[0]);
+        expect(card.held.hidden).toBe(false);
+        expect(card.held.textContent).toBe("Runbook held: no spare capacity. Your call.");
     });
 
     it("Node down, one down and one repairing slowly: both stay offline and the repair finishes on time", () => {
@@ -583,11 +614,14 @@ describe("old saves load as before", () => {
         expect(STATE.pager.seq).toBe(2);
         expect(STATE.pager.stats.opened).toBe(2);
         const [leak, down] = STATE.pager.pages;
-        expect(leak).toEqual(leakData);
+        // C5 added runbookHeld to a leak page: a page saved before it loads
+        // as not held, the field's default, and otherwise as it was saved.
+        expect(leakData).not.toHaveProperty("runbookHeld");
+        expect(leak).toEqual({ ...leakData, runbookHeld: false });
         expect(down).toEqual(downData);
         // Shaped like a live page, field for field, so the next save writes
-        // the same file.
-        expect(Object.keys(leak)).toEqual(Object.keys(leakData));
+        // the same file (with the new field last).
+        expect(Object.keys(leak)).toEqual([...Object.keys(leakData), "runbookHeld"]);
         expect(Object.keys(down)).toEqual(Object.keys(downData));
         expect(node(leakData.serviceId).page).toBe(leak);
         expect(node(downData.serviceId).page).toBe(down);

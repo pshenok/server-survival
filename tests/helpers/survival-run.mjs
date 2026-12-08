@@ -116,7 +116,6 @@ import {
   repairSlowly,
   replaceNode,
   restartNode,
-  restartRolls,
   restartSurges,
   runbookBlocker,
   runbookCost,
@@ -210,16 +209,22 @@ export const PagerBot = makePagerBot();
 // to a player with Monitoring; PagerBot hears every page when it opens, so
 // that is their offer too. The purchase is one decision, "runbook". After it
 // they answer Node down as PagerBot does, and differ on the leaks:
-//   RunbookPagerBot leaves a leak to the runbook where the runbook's restart
-//     rolls (restartRolls: an ASG fleet of 2+ ready instances, no downtime),
-//     and still answers a leak on a lone node itself (Replace), because there
-//     the runbook's restart is 6 s offline. The player the measurement in
-//     tests/sim/pager.test.mjs (B11) is about.
-//   RunbookTrustingBot leaves every leak to the runbook, lone nodes too.
+//   RunbookPagerBot leaves a leak to the runbook where the runbook will take
+//     it, and answers the rest itself, as PagerBot. Since phase C unit 5 the
+//     runbook takes a leak at its alert only where there is a spare
+//     (restartSurges: an ASG fleet of 2+ with room for the surge instance)
+//     and holds everywhere else (page.runbookHeld), so the bot leaves a page
+//     that is not held on a node where the restart surges, and answers a
+//     lone node, a fleet at the cap and a held page. (Before C5 it left
+//     every fleet of 2+ to the runbook, restartRolls, and answered lone
+//     nodes, where the runbook's restart was 6 s offline.) The player the
+//     measurement in tests/sim/pager.test.mjs (B11) is about.
+//   RunbookTrustingBot leaves every leak to the runbook, lone nodes and held
+//     pages too: what the runbook holds, nobody answers.
 export function RunbookPagerBot(state, ctx) {
   buyRunbookOnce(state, ctx);
   answerPages(state, ctx, {
-    answerLeak: (page, service) => !(state.pager?.runbook && restartRolls(service)),
+    answerLeak: (page, service) => !(state.pager?.runbook && !page.runbookHeld && restartSurges(service)),
   });
 }
 
@@ -449,6 +454,10 @@ function buildScript(state, ctx) {
  *                is not affordable
  * ScriptIdle (`answer: false`) builds the same script, runbook included, and
  * never answers a page.
+ * Since phase C unit 5 the runbook it buys meets every leak at its alert,
+ * which with the bot's Monitoring is the frame the page opens, 5 s before the
+ * bot would answer: it restarts a fleet with room for its surge instance and
+ * holds anything else, a held page being the bot's (a Replace, as above).
  */
 export function makeScriptBot({ answer = true, reactSec = PAGER_BOT_REACT_SEC } = {}) {
   const bot = function ScriptBot(state, ctx) {

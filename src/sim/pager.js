@@ -238,14 +238,28 @@
 //     (health checks are the load balancer's job) and the money
 //     (runbookBlocker() says which is missing). It is the player's for the
 //     rest of the run, whatever happens to that Load Balancer later.
-//   - ONCE BOUGHT, a leaking node whose capacity has fallen to
-//     triggerFactor (50%: its failing phase at or under it, or a crash)
-//     restarts itself through restartNode(), the button's own restart:
-//     rolling with its surge instance on a fleet, at the cap without one,
-//     6 s offline on a lone node. The page then closes as fixed by the
-//     runbook (page.closed "runbook", stats.runbookFixes). A restart the
-//     player already started is left alone, and the player can still answer
-//     a leak before the runbook does.
+//   - ONCE BOUGHT it answers a leak AT THE ALERT (phase C unit 5): the first
+//     frame its page has reached the player (pageNotice: at its warning with
+//     Monitoring, at its first failing frame without one), so it acts when
+//     a good player would, never on a page that is still silent. And only
+//     WHERE THERE IS A SPARE: restartSurges(), an ASG fleet of 2+ ready
+//     instances with room under the ASG's cap for the surge instance. There
+//     it restarts the node through restartNode(), the button's own rolling
+//     restart with its surge instance, and the page closes as fixed by the
+//     runbook (page.closed "runbook", stats.runbookFixes). Anywhere else (a
+//     lone node, a fleet at the cap, a crashed node) it HOLDS: the page is
+//     marked page.runbookHeld, which latches, the runbook never touches it
+//     again, and the card says so ("Runbook held: no spare capacity. Your
+//     call."): the page is the player's until it closes. A restart the
+//     player already started is left alone. The runbook acts on the frame
+//     of the alert, after that frame's slot, so a page that opens heard
+//     (Monitoring on the board) is restarted on the frame it opens; bought
+//     after an alert, it answers that page on the next frame.
+//     (Until phase C unit 5 it acted on any leaking node once its capacity
+//     had fallen to 50%, CONFIG.pager.runbook.triggerFactor, now deleted: on
+//     a lone node that restart was 6 s offline, and its roll held the leaked
+//     instances at 50% until their turn. Both ended runs; see the B11 and
+//     C5 tables in tests/sim/pager.test.mjs.)
 //   - THE MIX SHIFTS toward Node down: each kind's weight in a slot's draw
 //     is CONFIG.pager.mix times runbook.mixShift (1:1 becomes 1:2). The draw
 //     itself is unchanged: the same number of Math.random calls per slot.
@@ -265,7 +279,10 @@
 //     length that is the seconds into it), a leak's capacity (`factor`) and
 //     crashes, a restart's progress (rolling or not, the surge instance and
 //     its warmup left, the instances already rolled, the leak the rest keep,
-//     whether the runbook started it) and a Node down's warning, its pull
+//     whether the runbook started it), whether the runbook held it (phase C
+//     unit 5: a held page stays the player's after a load; a page saved
+//     before that field existed loads as not held, and a runbook owned in
+//     that run answers it on the next frame) and a Node down's warning, its pull
 //     (`offline`: a repair in place keeps the node in rotation) and its
 //     repair under way.
 //     A Classic run (the pager off) saves no pages, whatever STATE holds.
@@ -440,6 +457,9 @@ function openLeakPage(service) {
         // The restart under way is the Auto-restart runbook's (B11), not the
         // player's: the page then closes as "runbook".
         byRunbook: false,
+        // The runbook met this page's alert with no spare and held (phase C
+        // unit 5): it never acts on it, and the page is the player's.
+        runbookHeld: false,
     };
     pager.pages.push(page);
     pager.stats.opened++;
@@ -680,16 +700,33 @@ function advanceRestart(page, service, dt) {
     closePage(page, service, page.byRunbook ? "runbook" : "restart");
 }
 
-// The Auto-restart runbook (see the header): once bought, a leak whose node
-// has fallen to triggerFactor of its capacity (failing at or under it, or
-// crashed) restarts through restartNode(), the button's own restart. One
-// that is already restarting is left alone (restartNode refuses it).
-function runbookActs(page, service) {
-    if (!STATE.pager.runbook) return;
-    const low =
-        page.phase === "crashed" ||
-        (page.phase === "failing" && page.factor <= CONFIG.pager.runbook.triggerFactor);
-    if (low && restartNode(service)) page.byRunbook = true;
+// The Auto-restart runbook (see the header): once bought, it meets each leak
+// at its alert, the first frame its page has reached the player
+// (pageNotice), and restarts it through restartNode(), the button's own
+// rolling restart, only where there is a spare (restartSurges). Anywhere
+// else it holds, once: page.runbookHeld latches and the page is the
+// player's. A page still silent (no alert yet), already restarting (the
+// player's restart, or its own) or held is left alone. Draws nothing.
+function runbookAnswers(pager) {
+    if (!pager.runbook) return;
+    for (const page of pager.pages) {
+        if (page.kind !== LEAK || page.runbookHeld || page.phase === "restarting") continue;
+        if (!pageNotice(page)) continue;
+        const service = serviceById(page.serviceId);
+        if (!service) continue;
+        if (!restartSurges(service)) page.runbookHeld = true;
+        else if (restartNode(service)) page.byRunbook = true;
+    }
+}
+
+/**
+ * Whether the Auto-restart runbook has held this leak page: it met the
+ * page's alert with no spare (a lone node, a fleet at the ASG's cap, a
+ * crashed node), so the page is the player's. The page card says so while
+ * the page waits for the player (not once the player's own restart runs).
+ */
+function runbookHeld(page) {
+    return !!page && page.kind === LEAK && page.runbookHeld === true;
 }
 
 // One frame of a Node down page: the warning counts down to the pull; once
@@ -752,7 +789,6 @@ function advancePage(page, dt) {
             }
             break;
     }
-    runbookActs(page, service);
 }
 
 function drawGapSec() {
@@ -837,6 +873,9 @@ function updatePager(dt) {
         }
         pager.nextPageAt += drawGapSec();
     }
+    // The runbook meets this frame's alerts, those of the pages that just
+    // opened included (see the header).
+    runbookAnswers(pager);
     runbookOffered(); // latches the offer once a leak has reached the player
 }
 
@@ -1163,6 +1202,8 @@ function restoredPage(data, now) {
         rolled: restarting ? Math.max(0, Math.floor(savedNumber(data.rolled, 0))) : 0,
         frozenFactor: restarting ? clampFactor(data.frozenFactor) : 1,
         byRunbook: restarting && data.byRunbook === true,
+        // Held in any phase (a held page the player restarted keeps it).
+        runbookHeld: data.runbookHeld === true,
     };
 }
 
@@ -1243,6 +1284,7 @@ export {
     restartSurges,
     runbookBlocker,
     runbookCost,
+    runbookHeld,
     runbookOffered,
     setOnCallPreview,
     updatePager,

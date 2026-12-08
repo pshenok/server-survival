@@ -88,22 +88,24 @@
 //     in tests/sim/achievements-proofs.test.mjs
 //
 // And from B11's (the Auto-restart runbook), at the bottom of the file:
-//   - CONFIG.pager.runbook: $200, a Load Balancer to buy it, it acts at 50%,
-//     and it shifts the mix 1:1 to 1:2 toward Node down
+//   - CONFIG.pager.runbook: $200, a Load Balancer to buy it, and it shifts
+//     the mix 1:1 to 1:2 toward Node down (it acted at 50% until C5)
 //   - it cannot be bought without a Load Balancer or without the money, and
 //     only once; its price is its own expense line; Classic (the pager off),
 //     sandbox and campaign never offer or sell it
 //   - the offer: once the first leak reaches the player (Monitoring decides
 //     when), never for a Node down page, and it latches for the run
-//   - after buying, a leak restarts itself at 50% with no player action
+//   - after buying, a leak restarted itself at 50% with no player action
 //     (a lone node 6 s offline, a fleet rolling with its surge instance, a
-//     crashed node at once) and closes as the runbook's; a restart the
-//     player started stays the player's; Node down is left alone
+//     crashed node at once) and closed as the runbook's: C5 replaced that
+//     (below); a restart the player started stays the player's, and Node
+//     down is left alone
 //   - the mix shift: the same draw lands on Node down once it is bought, and
 //     over 35 minutes Node down's share of the pages goes from 0.52 to 0.66
 //   - saved with the run: a loaded On Call run keeps it, Classic loads none
 //   - PagerBot's decisions per 10 minutes in the 10 minutes after the
-//     purchase, 5 seeds (the B11 table below; target 10-12, not met)
+//     purchase, 5 seeds (the B11 table below; target 10-12, not met); C5
+//     moved the window to 10:00-20:00 (the C5 table below)
 //
 // B12 (pages survive save and load) has its own file,
 // tests/sim/pager-save.test.mjs.
@@ -174,6 +176,26 @@
 //   - Classic routing unchanged: STATIC at the CDN, the WAF way only while a
 //     SERVICE_OUTAGE has it, a lone CDN with an open breaker still takes it
 //   - B8 and B10 re-run (the C4 table below)
+//
+// And from C5's (phase C unit 5: the runbook acts at the alert, only where
+// there is a spare; its card line is in tests/sim/oncall-ui.test.mjs, a held
+// page's save and load in tests/sim/pager-save.test.mjs):
+//   - CONFIG.pager.runbook has no trigger level (triggerFactor is deleted)
+//   - it meets a leak when the page reaches the player (pageNotice): at the
+//     warning with Monitoring (a page that opens in a slot is restarted on
+//     the frame it opens), at the first failing frame without; bought after
+//     the alert, on the next frame
+//   - it restarts only where the restart surges (restartSurges: an ASG fleet
+//     of 2+ with room for the surge instance under the cap), with the
+//     button's rolling restart; on a lone node, a fleet at the cap and a
+//     crashed node it holds (page.runbookHeld): no restart, the page is the
+//     player's, on to its crash if nobody answers, and the hold latches for
+//     the page even if the fleet later has room
+//   - RunbookPagerBot answers what the runbook holds (tests/helpers/
+//     survival-run.mjs) and leaves it what it takes
+//   - B11 re-run over 10:00-20:00 with RunbookTrustingBot beside IdleBot, on
+//     the on-call board and ScriptBot's; the C1 ScriptIdle pin rewritten (the
+//     C5 table below)
 //
 // ---------------------------------------------------------------------------
 // GO/NO-GO, measured 2026-12-08 on the survival-run harness (real resetGame,
@@ -807,6 +829,125 @@
 // (no run left a lone CDN to its pull: C3's warning answered it). The step
 // is kept, as the veteran's redundancy; see the proof's notes.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// C5, THE RUNBOOK AT THE ALERT, ONLY WHERE THERE IS A SPARE, measured
+// 2026-12-08 (same harness, board, seeds and CONFIG numbers as every table
+// above; nothing tuned; CONFIG.pager.runbook.triggerFactor is deleted). The
+// runbook no longer waits for a leak to fall to 50%: it meets the page when
+// it reaches the player (pageNotice: at the warning with Monitoring, at the
+// first failing frame without) and restarts only where the restart surges
+// (an ASG fleet of 2+ with room for the surge instance). On a lone node, a
+// fleet at the cap or a crashed node it holds, and the page is the player's.
+// RunbookPagerBot leaves the runbook what it will take and answers the rest,
+// held pages included (before, it left every fleet of 2+ to the runbook and
+// Replaced a lone node). As the backlog asks, B11's window moved to
+// 10:00-20:00 and its runs to 20:00; the "before C5" columns below are the
+// same window measured on the code before this unit
+// (.investigations/2026-12-08-on-call-phase-c/U17/b11-before.txt).
+//
+// HOW TO READ THE CHANGES. Only a run that buys the runbook can move.
+// IdleBot, PagerBot and every table they make (the go/no-go, B7, B8, B10,
+// C1's floor and ceiling, the B11 mix, the failover_proven replay) keep
+// every digit (SS_SWEEP=1, diffed against the sweep before C5).
+//
+// THE SCHEDULE'S ASK, 10:00-20:00 (the gate, pinned; healthy boards, every
+// window whole; decisions in the window):
+//                on-call board (no Monitoring)       ScriptBot's board (+ ALB + Compute, Monitoring)
+//   seed    runbook, before C5  after  PagerBot     runbook, before C5  after  PagerBot
+//   0x5eed       14              13       17             12             12       16
+//   0x1234       13              12       17              9              9       17
+//   0xabcd       15              12       18             13             12       18
+//   0x0f0f       10               9       16              7              6       16
+//   0x7777       12              13       18             10              9       16
+//   median       13              12       17             10              9       16
+// DIRECTION predicted 10-12 with the runbook and 15-17 without: met on the
+// on-call board (12 and 17). On ScriptBot's board the runbook's arm is under
+// it (9; 16 without), a finding. 16-18 pages a window; on the on-call board
+// Node down has 9-13 of them. The runbook takes every leak on these boards
+// (each Compute a fleet of 2 under the cap: no hold), at 3:45.1 on the
+// on-call board (the first leak's first failing frame) and at 3:01.1 on
+// ScriptBot's (bought at 3:01, after the alert: the next frame).
+//
+// AS SHIPPED (the gate, pinned; cap 20:00, the 3x burst on):
+//   seed    RunbookPagerBot      PagerBot   RunbookTrustingBot    IdleBot
+//           before C5  after     (B10)      before C5  after      (B10)
+//   0x5eed   8:33.4    18:33.8   10:45.1     4:02.5     4:03.5    4:03.5
+//   0x1234   7:33.0     7:33.0    7:33.0     4:02.6    12:44.9    4:06.7
+//   0xabcd  13:22.8    10:03.4   10:03.4    16:03.1     4:08.6    4:08.6
+//   0x0f0f   4:04.9     4:04.9    4:04.9     7:24.8     4:03.8    4:03.8
+//   0x7777   9:33.7     7:04.9   12:02.6     9:33.7     7:04.9    4:06.5
+//   median   8:33.4     7:33.0   10:03.4     7:24.8     4:08.6    4:06.5
+// DIRECTION: "RunbookTrustingBot no earlier than IdleBot on any seed": MET
+// (before C5 it was not: 0x5eed and 0x1234 ended at 4:02.5 and 4:02.6, the
+// runbook's offline restart of a lone Compute at 3:58.5). Now on 0x5eed,
+// 0xabcd and 0x0f0f the first leak's Compute is a lone node at its alert
+// (3:45.1): the runbook holds, nobody answers, and the run ends with IdleBot's
+// to the tenth. On 0x1234 and 0x7777 it is a fleet, the runbook's surge
+// restart keeps it serving, and the run lives longer.
+// DIRECTION: "the runbook arm's median at least the no-runbook median": NOT
+// MET, a finding: RunbookPagerBot 7:33.0 against PagerBot's 10:03.4 (before
+// C5 8:33.4, not met either). Per seed it is longer on 0x5eed (18:33.8 vs
+// 10:45.1), shorter on 0x7777 (7:04.9 vs 12:02.6), and the same to the tenth
+// on the other three. Every run of both arms ends in a burst (0x5eed's
+// RunbookPagerBot run with the DB in its Node down warning): the 3x
+// TRAFFIC_BURST, C6's subject. The burst falls at a different time once the
+// purchase shifts the mix and the draws diverge (0x7777: from 7:00.0 with the
+// runbook, 12:00.0 without), so a seed's end moves with the draws, not with
+// what the runbook did. No run ends during the runbook's own restart any
+// more (before C5 it ended 0xabcd, the C3 table), and no RunbookPagerBot run
+// has a hold or a crash (it answers a lone node 5 s after the page opens,
+// inside the 45 s the leak is silent). In the window only 0x5eed and 0xabcd
+// are alive (513.8 s and 3.4 s; 12 decisions, per 10 14.0 and 0.0), too
+// little to read a density from.
+//
+// C1, ScriptBot's board (the gate, pinned; cap 20:00, the 3x burst on):
+//   seed    ScriptBot     per 10 after 10:00   ScriptIdle            crashes   the runbook at 3:00.2
+//           (unchanged)   before C5  after     before C5  after      after
+//   0x5eed  19:36.5        16.7      10.4      11:30.8     6:22.0     2        restarts the Compute
+//   0x1234   7:05.2         n/a       n/a       5:55.1     7:17.8     1        restarts the Compute
+//   0xabcd  14:13.0        19.0      14.2       5:06.3     5:18.1     3        holds: a fleet at the cap (x5)
+//   0x0f0f  13:03.1        13.1       6.6       7:35.5     5:24.3     3        holds: a fleet of one
+//   0x7777  20:00.0        18.0      15.0       7:16.0     8:05.3     0        restarts the Compute
+//   median  14:13.0        17.3      12.3       7:16.0     6:22.0
+// ScriptBot's ends keep every digit: the runbook it buys at 3:00.1 meets the
+// 3:00 leak on the next frame (Monitoring: the alert is the warning) and a
+// surge restart serves as ScriptBot's own did 5 s later; what it holds
+// (a fleet at the cap, a fleet of one) ScriptBot answers. Its decisions fall
+// (23, 4, 14, 11, 24 -> 16, 2, 12, 9, 19), its end money moves by $-1 to
+// +$3, and the build script's $200 start keeps its build times ($102 ->
+// $100 left after compute2-t2 at 3:13.5).
+// ScriptIdle moved on every seed and is still 5/5 before 15:00 (DIRECTION:
+// "5/5 before 15:00, at the first unanswered pull ... or an OOM where the
+// runbook holds": met). What it holds nobody answers, so held leaks crash
+// (9 crashes in all; before C5, 0): 0x5eed ends with two held Computes
+// failing and crashed, 0xabcd and 0x0f0f with two held Computes crashed and
+// the CDN in its Node down warning, 0x1234 with the DB pulled at 6:41.1, and
+// 0x7777 with a Compute (with a sibling), the S3 and the CDN pulled.
+// The gate's pin moves (C1_IDLE_ENDS); the runbookFixes > 0 check became:
+// the runbook met the 3:00 leak at 3:00.2 on every seed, acted on three and
+// held on two.
+//
+// SS_SWEEP=1 (cap 20:00; median end, reached 20:00, median per 10 in the
+// window):
+//   RunbookPagerBot, random events off    before 13:25.7, 1/5   after 20:00 20:00 17:42.2 14:11.7 20:00, 20:00, 3/5, 15.0
+//   PagerBot, no runbook, events off      20:00, 5/5, 17.0 (unchanged)
+//   RunbookPagerBot, + ALB + Compute      before 11:07.0, 0/5   after 5:40.7 14:23.7 14:03.8 20:00 7:05.6, 14:03.8, 1/5, 11.0
+//   PagerBot, no runbook, + ALB + Compute 8:35.9, 0/5 (C1's ceiling, unchanged)
+//   ScriptBot without the runbook step    8:04.1 8:04.5 20:00 7:58.6 7:33.6, 8:04.1, 1/5 (unchanged)
+//   ScriptIdle without the runbook step   5:17.1 5:15.1 5:20.5 4:05.7 5:16.7, 5:16.7, 0/5 (unchanged)
+//   C1 ScriptBot, random events off       still 5/5 at 20:00; per 10 after 10:00 17.0 -> 11.0 (median)
+//   C1 ScriptBot, no Node down, bursts    ends unchanged (2/5); decisions 4-23 -> 1-4: the runbook takes the leaks
+//   C1 ScriptIdle, random events off      before median 9:26.6, after 8:19.7 7:36.9 5:18.6 5:17.4 9:40.6, median 7:36.9, 0/5
+// With the events off the runbook arm reaches 20:00 on three seeds (before
+// C5, one); the other two end during RunbookPagerBot's own restart of a fleet
+// at the cap (x5, a roll with no surge; U17/b11-after.txt), a page it now
+// answers itself where it used to leave it to the runbook. On the
+// redundant board and on ScriptBot's the runbook arm's median is above the
+// no-runbook one (14:03.8 vs 8:35.9; 14:13.0 vs 8:04.1), so DIRECTION's
+// survival prediction fails only on the on-call board as shipped. ScriptBot
+// without the runbook step is not a clean control: the money not spent on
+// the runbook buys its tier upgrades earlier.
+// ---------------------------------------------------------------------------
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from "vitest";
 import { STATE, CONFIG, resetWorld, place, connect } from "../helpers/sim-world.mjs";
@@ -876,6 +1017,7 @@ import {
   replaceNode,
   resetPager,
   restartNode,
+  restartRolls,
   restartSurges,
   runbookBlocker,
   runbookCost,
@@ -3396,13 +3538,17 @@ function withMix(mix, fn) {
 // (node type, and whether it had a redundant sibling) and the event.
 // B11 adds `capSec` and two records: every page that opened ({ t, kind }),
 // and every restart the Auto-restart runbook started ({ t, type, rolling }).
+// C5 adds every leak page the runbook held ({ t, type, instances, phase },
+// the frame it held it) and the held leaks open at the end.
 function playOnCall({ bot, seed, board = onCallBoard, events = true, mix = null, capSec = B10_CAP_SEC }) {
   const fired = new Set();
   let burstAt = -Infinity;
   let last = null;
   const opens = [];
   const runbookActs = [];
+  const runbookHolds = [];
   const acted = new Set();
+  const heldSeen = new Set();
   let lastSeq = 0;
   const run = () =>
     withRandomEvents(events, () =>
@@ -3427,6 +3573,11 @@ function playOnCall({ bot, seed, board = onCallBoard, events = true, mix = null,
               const node = state.services.find((s) => s.id === p.serviceId);
               runbookActs.push({ t: state.elapsedGameTime, type: node?.type, rolling: p.rolling });
             }
+            if (p.runbookHeld && !heldSeen.has(p.id)) {
+              heldSeen.add(p.id);
+              const node = state.services.find((s) => s.id === p.serviceId);
+              runbookHolds.push({ t: state.elapsedGameTime, type: node?.type, instances: node?.instances || 1, phase: p.phase });
+            }
           }
           lastSeq = state.pager.seq;
         },
@@ -3448,7 +3599,25 @@ function playOnCall({ bot, seed, board = onCallBoard, events = true, mix = null,
       const node = STATE.services.find((s) => s.id === p.serviceId);
       return { type: node.type, rolling: p.rolling, instances: node.instances || 1 };
     });
-  return { ...r, fired: [...fired], downs, burstAt, eventAtEnd: last, opens, runbookActs, runbookAtEnd };
+  // C5: a leak the runbook held, still open at the end (the player's).
+  const heldAtEnd = STATE.pager.pages
+    .filter((p) => p.kind === "leak" && p.runbookHeld)
+    .map((p) => {
+      const node = STATE.services.find((s) => s.id === p.serviceId);
+      return { type: node.type, instances: node.instances || 1, phase: p.phase };
+    });
+  return {
+    ...r,
+    fired: [...fired],
+    downs,
+    burstAt,
+    eventAtEnd: last,
+    opens,
+    runbookActs,
+    runbookAtEnd,
+    runbookHolds,
+    heldAtEnd,
+  };
 }
 
 // What a Node down page open at the end was doing: pulled (down, or under a
@@ -3479,11 +3648,18 @@ function b10Summarize(label, runs, capSec = B10_CAP_SEC) {
   );
 }
 
+// B10's two arms, IdleBot and PagerBot, played once for the file: B10 pins
+// them, and B11's re-run (C5) sets the runbook bots beside them.
+const b10 = {};
+function b10Arms() {
+  b10.idle ??= GO_SEEDS.map((seed) => playOnCall({ bot: IdleBot, seed }));
+  b10.pager ??= GO_SEEDS.map((seed) => playOnCall({ bot: PagerBot, seed }));
+  return b10;
+}
+
 describe("B10: On Call as the preview ships it, IdleBot vs PagerBot (the idle test flips)", () => {
-  const b10 = {};
   beforeAll(() => {
-    b10.idle = GO_SEEDS.map((seed) => playOnCall({ bot: IdleBot, seed }));
-    b10.pager = GO_SEEDS.map((seed) => playOnCall({ bot: PagerBot, seed }));
+    b10Arms();
   }, B10_TIMEOUT_MS);
 
   it("the idle flip: the on-call board left alone loses before 15:00 on every seed", () => {
@@ -3555,11 +3731,11 @@ describe("B10: On Call as the preview ships it, IdleBot vs PagerBot (the idle te
 
 describe("B11: the Auto-restart runbook", () => {
   const RB = CONFIG.pager.runbook;
-  // One frame of the failing ramp: how far the leak's factor falls per frame.
-  const FALL_PER_FRAME = ((1 - LEAK.floor) * DT) / LEAK.rampSec;
 
-  it("lives in CONFIG.pager: $200, needs a Load Balancer, acts at 50%, leans the mix toward Node down", () => {
-    expect(RB).toEqual({ cost: 200, needsType: "alb", triggerFactor: 0.5, mixShift: { leak: 1, down: 2 } });
+  it("lives in CONFIG.pager: $200, needs a Load Balancer, leans the mix toward Node down (C5: no trigger level)", () => {
+    // C5 deleted triggerFactor (it acted at 50% capacity): the runbook acts
+    // at the alert, and only where there is a spare.
+    expect(RB).toEqual({ cost: 200, needsType: "alb", mixShift: { leak: 1, down: 2 } });
     expect(runbookCost()).toBe(200);
   });
 
@@ -3655,69 +3831,34 @@ describe("B11: the Auto-restart runbook", () => {
     expect(STATE.pager.runbookOffered).toBe(true);
   });
 
-  it("after buying, a leak on a lone node restarts itself at 50% (6 s offline) and closes as the runbook's, with no player action", () => {
-    vi.useFakeTimers();
-    const { compute } = survivalWorld({ rps: 5 });
-    expect(compute.asgEnabled).toBeFalsy();
-    const page = openLeakPage(compute);
-    expect(buyRunbook()).toBe(true);
-    let firedAt = null;
-    let factorAtFire = null;
-    let closedAt = null;
-    for (let i = 0; i < 1200 && compute.page; i++) {
-      const wasPhase = page.phase;
-      const factor = page.factor;
-      tick();
-      const t = (i + 1) * DT;
-      if (firedAt === null && page.phase === "restarting") {
-        firedAt = t;
-        factorAtFire = page.frozenFactor;
-        expect(wasPhase).toBe("failing");
-        expect(factor).toBeGreaterThan(RB.triggerFactor); // it acts on the first frame at or under 50%
-        expect(page.byRunbook).toBe(true);
-        expect(page.rolling).toBe(false);
-        expect(page.offline).toBe(true); // a lone node: offline, the button's restart
-        expect(compute.getEffectiveCapacity()).toBe(0);
-      }
-      if (!compute.page) closedAt = t;
-    }
-    // 50% is two thirds of the way down the ramp to 25%.
-    const due = LEAK.warningSec + (LEAK.rampSec * (1 - RB.triggerFactor)) / (1 - LEAK.floor);
-    expect(firedAt).toBeGreaterThanOrEqual(due - 1e-6);
-    expect(firedAt).toBeLessThanOrEqual(due + DT + 1e-6);
-    expect(factorAtFire).toBeLessThanOrEqual(RB.triggerFactor);
-    expect(factorAtFire).toBeGreaterThan(RB.triggerFactor - FALL_PER_FRAME - 1e-9);
-    // restartSec later, on the frame it is due (0.1 s steps carry a
-    // rounding error: one frame slack, as in the Restart tests).
-    expect(closedAt).toBeGreaterThanOrEqual(firedAt + LEAK.restartSec - 1e-6);
-    expect(closedAt).toBeLessThanOrEqual(firedAt + LEAK.restartSec + DT + 1e-6);
-    expect(page.closed).toBe("runbook");
-    expect(STATE.pager.stats).toMatchObject({ fixed: 1, runbookFixes: 1, crashes: 0 });
-    expect(STATE.failuresByReason[FAIL_REASONS.OOM]).toBeUndefined();
-    // The leak is gone.
-    runFor(LEAK.warningSec + LEAK.rampSec + LEAK.oomSec);
-    expect(compute.page).toBeNull();
-  }, SHORT_TIMEOUT_MS);
-
-  it("without the runbook the same page goes on to its OOM crash (the control)", () => {
-    const { compute } = survivalWorld({ rps: 5 });
-    const page = openLeakPage(compute);
-    runFor(LEAK.warningSec + LEAK.rampSec + 1);
-    expect(page.phase).toBe("crashed");
-    expect(STATE.pager.stats.runbookFixes).toBe(0);
-  });
-
-  it("on a fleet it is the button's own rolling restart, with its surge instance", () => {
+  // C5: the runbook acts at the alert (pageNotice), only where there is a
+  // spare (restartSurges), and holds anywhere else. The reference board has
+  // no Monitoring, so a leak's alert is its first failing frame.
+  it("C5: on a fleet with room it acts at the alert: without Monitoring on the first failing frame, with the button's rolling restart", () => {
     const { compute } = survivalWorld({ rps: 10, board: referenceBoardT3 });
     forceFleet(compute, 2);
     const page = openLeakPage(compute);
     expect(buyRunbook()).toBe(true);
-    runFor(LEAK.warningSec + 13);
-    expect(page.phase).toBe("failing");
-    expect(page.factor).toBeGreaterThan(RB.triggerFactor);
-    runFor(0.5);
-    expect(page.phase).toBe("restarting");
+    let firedAt = null;
+    let phaseBefore = null;
+    for (let i = 0; i < 1200 && firedAt === null; i++) {
+      const was = page.phase;
+      tick();
+      if (page.phase === "restarting") {
+        firedAt = STATE.elapsedGameTime;
+        phaseBefore = was;
+      } else {
+        // Silent through its warning: nothing for the runbook to answer.
+        expect(pageNotice(page)).toBeNull();
+      }
+    }
+    // The first frame of the failures is the alert: 45 s in, at about 100%.
+    expect(phaseBefore).toBe("warning");
+    expect(firedAt).toBeGreaterThanOrEqual(LEAK.warningSec - 1e-6);
+    expect(firedAt).toBeLessThanOrEqual(LEAK.warningSec + DT + 1e-6);
+    expect(page.frozenFactor).toBeGreaterThan(0.99);
     expect(page.byRunbook).toBe(true);
+    expect(page.runbookHeld).toBe(false);
     expect(page.rolling).toBe(true);
     expect(page.surge).toBe(true);
     expect(page.offline).toBe(false);
@@ -3726,30 +3867,122 @@ describe("B11: the Auto-restart runbook", () => {
     expect(compute.page).toBeNull();
     expect(page.closed).toBe("runbook");
     expect(instanceCount(compute)).toBe(2); // retired with the roll
+    expect(STATE.pager.stats).toMatchObject({ fixed: 1, runbookFixes: 1, crashes: 0 });
+  }, SHORT_TIMEOUT_MS);
+
+  it("C5: with Monitoring the alert is the warning: a page that opens in a slot is restarted on the frame it opens", () => {
+    const { compute } = survivalWorld({ rps: 10, board: referenceBoardT3 });
+    place("monitor");
+    forceFleet(compute, 2);
+    expect(buyRunbook()).toBe(true);
+    // The scheduler's own slot (one draw for what and where, one for the gap).
+    STATE.pager.nextPageAt = STATE.elapsedGameTime + DT / 2;
+    tick();
+    const [page] = STATE.pager.pages;
+    expect(page.serviceId).toBe(compute.id);
+    expect(page.openedAt).toBeCloseTo(STATE.elapsedGameTime, 9);
+    expect(page).toMatchObject({ phase: "restarting", byRunbook: true, surge: true, frozenFactor: 1 });
   });
 
-  it("acts at once on a node it finds crashed, and leaves a restart the player started alone", () => {
+  it("C5: on a lone node it holds: no restart, the page stays the player's, on to its crash", () => {
+    const { compute } = survivalWorld({ rps: 5 });
+    expect(compute.asgEnabled).toBeFalsy();
+    const page = openLeakPage(compute);
+    expect(buyRunbook()).toBe(true);
+    let heldAt = null;
+    for (let i = 0; i < Math.round((LEAK.warningSec + LEAK.rampSec + 1) / DT); i++) {
+      tick();
+      if (heldAt === null && page.runbookHeld) heldAt = STATE.elapsedGameTime;
+      expect(page.phase).not.toBe("restarting");
+    }
+    // Held at the alert (the first failing frame, no Monitoring), never later.
+    expect(heldAt).toBeGreaterThanOrEqual(LEAK.warningSec - 1e-6);
+    expect(heldAt).toBeLessThanOrEqual(LEAK.warningSec + DT + 1e-6);
+    expect(page.phase).toBe("crashed");
+    expect(page.byRunbook).toBe(false);
+    expect(page.runbookHeld).toBe(true);
+    expect(STATE.pager.stats.runbookFixes).toBe(0);
+    // The player's own fix still works, and is the player's.
+    expect(replaceNode(compute)).toBe(true);
+    expect(page.closed).toBe("replace");
+  }, SHORT_TIMEOUT_MS);
+
+  it("C5: a fleet at the cap and a crashed node hold too; a held page stays held when the fleet later has room", () => {
+    // At the ASG's cap: no room for the surge instance.
+    let { compute } = survivalWorld({ rps: 10, board: referenceBoardT3 });
+    place("monitor");
+    forceFleet(compute, CONFIG.autoscaling.maxInstances);
+    let page = openLeakPage(compute);
+    expect(buyRunbook()).toBe(true);
+    tick();
+    expect(restartRolls(compute)).toBe(true);
+    expect(restartSurges(compute)).toBe(false);
+    expect(page).toMatchObject({ phase: "warning", runbookHeld: true, byRunbook: false });
+    // The fleet then shrinks under the cap: the hold is the page's, it
+    // latches, and the runbook does not come back for it.
+    forceFleet(compute, 2);
+    expect(restartSurges(compute)).toBe(true);
+    runFor(LEAK.warningSec);
+    expect(page.phase).toBe("failing");
+    expect(page.byRunbook).toBe(false);
+    // The player's restart is the player's: the page closes as "restart".
+    expect(restartNode(compute)).toBe(true);
+    runFor(CONFIG.autoscaling.warmupSec + 2 * LEAK.restartSec + 0.5);
+    expect(page.closed).toBe("restart");
+
+    // Crashed: a fleet of two, left to its crash, then the runbook bought.
+    ({ compute } = survivalWorld({ rps: 5, board: referenceBoardT3 }));
+    forceFleet(compute, 2);
+    page = openLeakPage(compute);
+    runFor(LEAK.warningSec + LEAK.rampSec + 1);
+    expect(page.phase).toBe("crashed");
+    expect(buyRunbook()).toBe(true);
+    tick(); // bought after the alert: it answers on the next frame
+    expect(page).toMatchObject({ phase: "crashed", runbookHeld: true, byRunbook: false });
+    // Back up after the crash, with room: still the player's.
+    runFor(LEAK.oomSec + 1);
+    expect(page.phase).toBe("warning");
+    expect(restartSurges(compute)).toBe(true);
+    runFor(2);
+    expect(page.phase).toBe("warning");
+    expect(page.byRunbook).toBe(false);
+    expect(STATE.pager.stats.runbookFixes).toBe(0);
+  }, SHORT_TIMEOUT_MS);
+
+  it("without the runbook the same page goes on to its OOM crash (the control)", () => {
     const { compute } = survivalWorld({ rps: 5 });
     const page = openLeakPage(compute);
     runFor(LEAK.warningSec + LEAK.rampSec + 1);
     expect(page.phase).toBe("crashed");
+    expect(page.runbookHeld).toBe(false);
+    expect(STATE.pager.stats.runbookFixes).toBe(0);
+  });
+
+  it("bought after the alert it answers on the next frame; a restart the player started is left alone", () => {
+    // Heard with Monitoring, not yet answered: the purchase acts next frame.
+    const { compute } = survivalWorld({ rps: 10, board: referenceBoardT3 });
+    place("monitor");
+    forceFleet(compute, 2);
+    const page = openLeakPage(compute);
+    runFor(PAGER_BOT_REACT_SEC);
+    expect(page.phase).toBe("warning");
     expect(buyRunbook()).toBe(true);
-    runFor(DT);
-    expect(page.phase).toBe("restarting");
-    expect(page.byRunbook).toBe(true);
-    expect(page.offline).toBe(true);
-    runFor(LEAK.restartSec + 0.5);
-    expect(page.closed).toBe("runbook");
+    expect(page.byRunbook).toBe(false); // nothing happens between frames
+    tick();
+    expect(page).toMatchObject({ phase: "restarting", byRunbook: true });
 
     // The player answers first: the restart is the player's, and so is the fix.
-    const { compute: c2 } = survivalWorld({ rps: 5 });
+    const { compute: c2 } = survivalWorld({ rps: 10, board: referenceBoardT3 });
+    place("monitor");
+    forceFleet(c2, 2);
     const p2 = openLeakPage(c2);
-    expect(buyRunbook()).toBe(true);
-    runFor(PAGER_BOT_REACT_SEC);
+    runFor(1);
     expect(restartNode(c2)).toBe(true);
-    runFor(LEAK.restartSec + 0.5);
+    expect(buyRunbook()).toBe(true);
+    runFor(CONFIG.autoscaling.warmupSec + 2 * LEAK.restartSec + 0.5);
     expect(p2.closed).toBe("restart");
     expect(p2.byRunbook).toBe(false);
+    expect(p2.runbookHeld).toBe(false);
     expect(STATE.pager.stats.runbookFixes).toBe(0);
   });
 
@@ -3858,6 +4091,9 @@ describe("B11: the Auto-restart runbook", () => {
       expect(restored.id).toBe(compute.id);
       STATE.timeScale = 1;
       STATE.pager.nextPageAt = Infinity;
+      // C5: a fleet with room, where it acts (at the alert: no Monitoring
+      // here, so the first failing frame).
+      forceFleet(restored, 2);
       const page = openLeakPage(restored);
       for (let i = 0; i < 700 && restored.page; i++) {
         STATE.elapsedGameTime += DT;
@@ -3878,77 +4114,96 @@ describe("B11: the Auto-restart runbook", () => {
   }, SHORT_TIMEOUT_MS);
 });
 
-// ======================= B11: decisions in the ten minutes after the purchase
+// ============== B11: the decisions with the runbook, 10:00-20:00 (C5's re-run)
 
-const B11_CAP_SEC = 15 * 60;
-const B11_WINDOW_SEC = 600;
+// C5 re-ran B11 over a fixed window, 10:00-20:00 (from 10:00 a slot opens two
+// pages at once), with the runs to 20:00. Before it the window was the ten
+// minutes after the purchase and the cap 15:00 (the B11 and C3 tables at
+// the top; the C5 table has both).
+const B11_CAP_SEC = 20 * 60;
+const B11_FROM_SEC = 10 * 60;
 const B11_TIMEOUT_MS = SWEEP ? 300_000 : 60_000;
 
-// The second the runbook was bought (the bot's "runbook" decision), or null.
-const boughtAt = (r) => r.decisions.find((d) => d.kind === "runbook")?.t ?? null;
+// The second the runbook was bought (the bot's "runbook" decision, or
+// ScriptBot's "runbook" build), or null.
+const boughtAt = (r) =>
+  r.decisions.find((d) => d.kind === "runbook")?.t ?? r.builds?.find((b) => b.step === "runbook")?.t ?? null;
 
-// The ten minutes after the purchase (from `from`, the second it was
-// bought), cut short by a game over: the decisions in it (the purchase itself
-// not counted), the seconds the run was alive in it, the rate per 10 minutes
-// of that time, and the pages that opened in it by kind.
-function afterPurchase(r, from) {
-  const to = from + B11_WINDOW_SEC;
-  const alive = Math.min(r.endSec, to) - from;
+// The window, cut short by a game over: the decisions in it (the purchase
+// is never in it), the seconds the run was alive in it, the rate per 10
+// minutes of that time (null for a run over by 10:00), the pages that opened
+// in it by kind, and the runbook's restarts in it.
+function inWindow(r) {
+  const from = B11_FROM_SEC;
+  const to = B11_CAP_SEC;
+  const alive = Math.max(0, Math.min(r.endSec, to) - from);
   const made = r.decisions.filter((d) => d.kind !== "runbook" && d.t >= from && d.t < to);
   const opened = r.opens.filter((o) => o.t >= from && o.t < to);
   return {
     alive,
     full: r.endSec >= to - 1e-6,
     n: made.length,
-    per10: alive > 0 ? (made.length * 600) / alive : 0,
+    per10: alive > 0 ? (made.length * 600) / alive : null,
     kinds: made.reduce((acc, d) => ({ ...acc, [d.kind]: (acc[d.kind] || 0) + 1 }), {}),
     leaks: opened.filter((o) => o.kind === "leak").length,
     downs: opened.filter((o) => o.kind === "down").length,
+    acts: r.runbookActs.filter((a) => a.t >= from && a.t < to).length,
   };
 }
 
-function b11Row(r, from) {
-  const w = afterPurchase(r, from);
+function b11Row(r) {
+  const w = inWindow(r);
   const end = r.survived ? `cap ${formatGameTime(r.endSec)}` : `over ${formatGameTime(r.endSec)}`;
+  const bought = boughtAt(r);
   const what = [];
   if (!r.survived) {
     for (const d of r.downs || []) what.push(downCause(d));
-    for (const a of r.runbookAtEnd || []) {
-      what.push(`the runbook restarting the ${a.type} (${a.rolling ? "rolling" : "lone, offline"})`);
-    }
+    for (const a of r.runbookAtEnd || []) what.push(`the runbook restarting the ${a.type} x${a.instances}`);
+    for (const h of r.heldAtEnd || []) what.push(`a held leak on the ${h.type} x${h.instances} (${h.phase})`);
     if (r.eventAtEnd === "TRAFFIC_BURST") what.push(`in a TRAFFIC_BURST from ${formatGameTime(r.burstAt)}`);
   }
-  const acts = (r.runbookActs || []).map((a) => `${formatGameTime(a.t)} ${a.type}${a.rolling ? " rolling" : " lone"}`);
+  const acts = r.runbookActs.map((a) => `${formatGameTime(a.t)} ${a.type}`);
+  const holds = r.runbookHolds.map((h) => `${formatGameTime(h.t)} ${h.type} x${h.instances} ${h.phase}`);
   return (
-    `0x${r.seed.toString(16).padStart(4, "0")} from ${formatGameTime(from)} ${end.padEnd(14)}` +
+    `0x${r.seed.toString(16).padStart(4, "0")} ${end.padEnd(14)} bought ${bought === null ? "-" : formatGameTime(bought)}` +
     ` alive ${w.alive.toFixed(1).padStart(5)}s${w.full ? " (full)" : ""} decisions ${String(w.n).padStart(2)}` +
-    ` per10 ${w.per10.toFixed(1).padStart(5)} ${JSON.stringify(w.kinds)}` +
-    ` pages ${w.leaks} leak / ${w.downs} down; runbook acts [${acts.join(", ")}] ${what.join("; ")}`
+    ` per10 ${w.per10 === null ? "  n/a" : w.per10.toFixed(1).padStart(5)} ${JSON.stringify(w.kinds)}` +
+    ` pages ${w.leaks} leak / ${w.downs} down, runbook ${w.acts} in the window` +
+    `\n        runbook acts [${acts.join(", ")}] holds [${holds.join(", ")}] ${what.join("; ")}`
   );
 }
 
-function b11Summarize(label, rows) {
-  const ws = rows.map(({ r, from }) => afterPurchase(r, from));
+function b11Summarize(label, runs) {
+  const ws = runs.map(inWindow);
+  const per10s = ws.map((w) => w.per10).filter((x) => x !== null);
   console.log(
-    `\n${label}, ${rows.length} seeds\n` +
-      rows.map(({ r, from }) => b11Row(r, from)).join("\n") +
-      `\n  median per10 ${medianOf(ws.map((w) => w.per10)).toFixed(1)},` +
+    `\n${label}, ${runs.length} seeds, window 10:00-20:00\n` +
+      runs.map(b11Row).join("\n") +
+      `\n  median end ${formatGameTime(medianOf(runs.map((r) => r.endSec)))},` +
+      ` reached 20:00 ${runs.filter((r) => r.survived).length}/${runs.length},` +
+      ` median per10 ${per10s.length ? medianOf(per10s).toFixed(1) : "n/a"} (${per10s.length} reach 10:00),` +
       ` decisions ${ws.reduce((a, w) => a + w.n, 0)} in ${ws.reduce((a, w) => a + w.alive, 0).toFixed(0)} s alive,` +
       ` full windows ${ws.filter((w) => w.full).length}/${ws.length}`
   );
   return ws;
 }
 
-// THE SCHEDULE'S ASK: the same bot on the on-call board's nodes held
-// healthy (no traffic, its Compute held at a fleet of 2 so the runbook's
-// restart rolls, money no object), so no run ends: what the pager alone asks
-// of the player in the ten minutes after the purchase. Only the pager ticks;
-// the bot plays once a second, as in the harness.
-function scheduleAsk(bot, seed) {
+// THE SCHEDULE'S ASK: the same bot on a board's nodes held healthy (no
+// traffic, each Compute held at a fleet of 2, so the runbook's restart
+// surges, money no object), so no run ends: what the pager alone asks of the
+// player. Only the pager ticks; the bot plays once a second, as in the
+// harness. The board is the on-call board, or (C5) ScriptBot's: the on-call
+// board with ScriptBot's second ALB and Compute and its Monitoring, so every
+// leak is heard, and met by the runbook, at its warning.
+function scheduleAsk(bot, seed, { scriptBoard = false } = {}) {
   resetWorld({ money: 1e9, gameMode: "survival" });
   vi.spyOn(Math, "random").mockImplementation(mulberry32(seed));
   try {
-    const nodes = onCallBoard();
+    const nodes = scriptBoard ? redundantOnCallBoard() : onCallBoard();
+    if (scriptBoard) {
+      place("monitor");
+      forceFleet(nodes.c2, 2);
+    }
     forceFleet(nodes.compute, 2);
     STATE.currentRPS = 0;
     STATE.pager.enabled = true;
@@ -3961,7 +4216,9 @@ function scheduleAsk(bot, seed) {
     };
     const opens = [];
     const runbookActs = [];
+    const runbookHolds = [];
     const acted = new Set();
+    const heldSeen = new Set();
     let lastSeq = 0;
     const frames = Math.round(B11_CAP_SEC / DT);
     for (let n = 1; n <= frames; n++) {
@@ -3969,10 +4226,14 @@ function scheduleAsk(bot, seed) {
       updatePager(DT);
       for (const p of STATE.pager.pages) {
         if (p.id > lastSeq) opens.push({ t: p.openedAt, kind: p.kind });
+        const node = STATE.services.find((x) => x.id === p.serviceId);
         if (p.byRunbook && !acted.has(p.id)) {
           acted.add(p.id);
-          const node = STATE.services.find((x) => x.id === p.serviceId);
           runbookActs.push({ t: STATE.elapsedGameTime, type: node?.type, rolling: p.rolling });
+        }
+        if (p.runbookHeld && !heldSeen.has(p.id)) {
+          heldSeen.add(p.id);
+          runbookHolds.push({ t: STATE.elapsedGameTime, type: node?.type, instances: node?.instances || 1, phase: p.phase });
         }
       }
       lastSeq = STATE.pager.seq;
@@ -3988,6 +4249,7 @@ function scheduleAsk(bot, seed) {
       decisions,
       opens,
       runbookActs,
+      runbookHolds,
       pages: { ...STATE.pager.stats },
     };
   } finally {
@@ -3995,70 +4257,161 @@ function scheduleAsk(bot, seed) {
   }
 }
 
-describe("B11: PagerBot's decisions in the ten minutes after it buys the runbook", () => {
+// The build script without its runbook step, for `fn` (SS_SWEEP: ScriptBot's
+// board with and without the runbook).
+function withoutRunbookStep(fn) {
+  const i = BUILD_SCRIPT.findIndex((s) => s.step === "runbook");
+  const [step] = BUILD_SCRIPT.splice(i, 1);
+  try {
+    return fn();
+  } finally {
+    BUILD_SCRIPT.splice(i, 0, step);
+  }
+}
+
+// C5's pins (the C5 table at the top): recorded, not tuned.
+const C5_ASK = [13, 12, 12, 9, 13]; // the on-call board, RunbookPagerBot
+const C5_ASK_BEFORE = [17, 17, 18, 16, 18]; // the same, PagerBot, no runbook
+const C5_ASK_SCRIPT = [12, 9, 12, 6, 9]; // ScriptBot's board, RunbookPagerBot
+const C5_ASK_SCRIPT_BEFORE = [16, 17, 18, 16, 16]; // the same, PagerBot
+const C5_GAME_ENDS = ["18:33.8", "7:33.0", "10:03.4", "4:04.9", "7:04.9"]; // RunbookPagerBot
+const C5_TRUSTING_ENDS = ["4:03.5", "12:44.9", "4:08.6", "4:03.8", "7:04.9"]; // RunbookTrustingBot
+
+describe("C5: RunbookPagerBot leaves the runbook what it takes and answers what it holds", () => {
+  it("a fleet with room is the runbook's; a fleet at the cap is held at the alert and the bot Restarts it", () => {
+    // With Monitoring the alert is the warning: the runbook meets the page on
+    // the first frame, and the bot (5 s after it opened) answers the rest.
+    let { compute } = survivalWorld({ rps: 10, board: referenceBoardT3 });
+    place("monitor");
+    forceFleet(compute, 2);
+    expect(buyRunbook()).toBe(true);
+    let page = openLeakPage(compute);
+    expect(driveBot(RunbookPagerBot, PAGER_BOT_REACT_SEC + 1)).toEqual([]);
+    expect(page).toMatchObject({ byRunbook: true, runbookHeld: false });
+
+    ({ compute } = survivalWorld({ rps: 10, board: referenceBoardT3 }));
+    place("monitor");
+    forceFleet(compute, CONFIG.autoscaling.maxInstances);
+    expect(buyRunbook()).toBe(true);
+    page = openLeakPage(compute);
+    expect(driveBot(RunbookPagerBot, PAGER_BOT_REACT_SEC + 1)).toEqual([{ t: PAGER_BOT_REACT_SEC, kind: "restart" }]);
+    expect(page).toMatchObject({ phase: "restarting", byRunbook: false, runbookHeld: true });
+  });
+
+  it("a lone node is the bot's: it Replaces it 5 s in, before the alert, so the runbook never holds it", () => {
+    const { compute } = survivalWorld({ rps: 5 });
+    expect(buyRunbook()).toBe(true);
+    const page = openLeakPage(compute);
+    expect(driveBot(RunbookPagerBot, PAGER_BOT_REACT_SEC + 1)).toEqual([{ t: PAGER_BOT_REACT_SEC, kind: "replace" }]);
+    expect(page.closed).toBe("replace");
+    expect(page.runbookHeld).toBe(false);
+  });
+});
+
+describe("B11: the decisions with the runbook, 10:00-20:00 (C5's re-run)", () => {
   const b11 = {};
   beforeAll(() => {
-    b11.game = GO_SEEDS.map((seed) => {
-      const r = playOnCall({ bot: RunbookPagerBot, seed, capSec: B11_CAP_SEC });
-      return { r, from: boughtAt(r) };
-    });
-    b11.ask = GO_SEEDS.map((seed) => {
-      const r = scheduleAsk(RunbookPagerBot, seed);
-      return { r, from: boughtAt(r) };
-    });
-    // PagerBot without the runbook over the same ten minutes (from the
-    // second the runbook bot bought it on that seed): every page a decision.
-    b11.askBefore = GO_SEEDS.map((seed, i) => ({ r: scheduleAsk(PagerBot, seed), from: b11.ask[i].from }));
+    b10Arms();
+    b11.game = GO_SEEDS.map((seed) => playOnCall({ bot: RunbookPagerBot, seed, capSec: B11_CAP_SEC }));
+    b11.trusting = GO_SEEDS.map((seed) => playOnCall({ bot: RunbookTrustingBot, seed, capSec: B11_CAP_SEC }));
+    b11.ask = GO_SEEDS.map((seed) => scheduleAsk(RunbookPagerBot, seed));
+    b11.askBefore = GO_SEEDS.map((seed) => scheduleAsk(PagerBot, seed));
+    b11.askScript = GO_SEEDS.map((seed) => scheduleAsk(RunbookPagerBot, seed, { scriptBoard: true }));
+    b11.askScriptBefore = GO_SEEDS.map((seed) => scheduleAsk(PagerBot, seed, { scriptBoard: true }));
   }, B11_TIMEOUT_MS);
 
-  it("buys it once the first leak opens, then leaves every fleet leak to it and answers the rest", () => {
-    for (const { r, from } of [...b11.game, ...b11.ask]) {
+  it("buys it once the first leak opens; on the healthy boards every leak after it is the runbook's", () => {
+    for (const r of [...b11.game, ...b11.trusting, ...b11.ask, ...b11.askScript]) {
       const seed = `0x${r.seed.toString(16)}`;
+      const from = boughtAt(r);
       expect(from, seed).not.toBeNull();
       expect(from, seed).toBeGreaterThanOrEqual(CONFIG.pager.unlockSec);
       expect(from, seed).toBeLessThanOrEqual(CONFIG.pager.unlockSec + PAGER_BOT_REACT_SEC);
       expect(r.decisions.filter((d) => d.kind === "runbook"), seed).toHaveLength(1);
-      // A fleet's leak is the runbook's: the bot never Restarts after it.
-      expect(r.decisions.filter((d) => d.t > from && d.kind === "restart"), seed).toEqual([]);
+    }
+    for (const r of [...b11.ask, ...b11.askScript]) {
+      const seed = `0x${r.seed.toString(16)}`;
+      // Each Compute a fleet of 2 under the cap: the runbook meets every
+      // leak at its alert, holds none, and the bot never Restarts or Replaces.
+      expect(r.runbookHolds, seed).toEqual([]);
+      expect(r.pages.runbookFixes, seed).toBeGreaterThan(0);
+      expect(r.pages.crashes, seed).toBe(0);
+      expect(r.decisions.filter((d) => d.kind === "restart" || d.kind === "replace"), seed).toEqual([]);
+    }
+    // ScriptBot's board has Monitoring, so the runbook acts on the frame
+    // after the purchase (bought after the alert); the on-call board has
+    // none, so it acts at the first leak's failures, 45 s after it opened.
+    expect(b11.askScript.map((r) => formatGameTime(r.runbookActs[0].t))).toEqual(Array(5).fill("3:01.1"));
+    expect(b11.ask.map((r) => formatGameTime(r.runbookActs[0].t))).toEqual(Array(5).fill("3:45.1"));
+  }, SHORT_TIMEOUT_MS);
+
+  it("the schedule's ask, 10:00-20:00: 12 a window on the on-call board, inside the 10-12 target; 9 on ScriptBot's board, under it (pinned)", () => {
+    const ask = b11Summarize("B11 the schedule's ask, RunbookPagerBot, on-call board held healthy", b11.ask);
+    const before = b11Summarize("B11 the schedule's ask, PagerBot, no runbook, on-call board", b11.askBefore);
+    const script = b11Summarize("B11 the schedule's ask, RunbookPagerBot, ScriptBot's board held healthy", b11.askScript);
+    const scriptBefore = b11Summarize("B11 the schedule's ask, PagerBot, no runbook, ScriptBot's board", b11.askScriptBefore);
+    for (const ws of [ask, before, script, scriptBefore]) expect(ws.every((w) => w.full)).toBe(true);
+    expect(ask.map((w) => w.n)).toEqual(C5_ASK);
+    expect(before.map((w) => w.n)).toEqual(C5_ASK_BEFORE);
+    expect(script.map((w) => w.n)).toEqual(C5_ASK_SCRIPT);
+    expect(scriptBefore.map((w) => w.n)).toEqual(C5_ASK_SCRIPT_BEFORE);
+    // The runbook takes decisions out of every window, on every seed.
+    for (let i = 0; i < GO_SEEDS.length; i++) {
+      expect(ask[i].n).toBeLessThan(before[i].n);
+      expect(script[i].n).toBeLessThan(scriptBefore[i].n);
+    }
+    expect(medianOf(ask.map((w) => w.per10))).toBe(12);
+    expect(medianOf(script.map((w) => w.per10))).toBe(9);
+  }, SHORT_TIMEOUT_MS);
+
+  it("DIRECTION's runbook prediction is NOT met: RunbookPagerBot's median end (7:33.0) is under PagerBot's (10:03.4) (pinned)", () => {
+    b11Summarize("B11 RunbookPagerBot, On Call as shipped (TRAFFIC_BURST on), cap 20:00", b11.game);
+    b11Summarize("B11 PagerBot, no runbook (the B10 runs), same window", b10.pager);
+    expect(b11.game.map((r) => formatGameTime(r.endSec))).toEqual(C5_GAME_ENDS);
+    // A finding, recorded not tuned (the C5 table at the top): longer on
+    // 0x5eed, shorter on 0x7777, the same to the tenth on the other three.
+    expect(medianOf(b11.game.map((r) => r.endSec))).toBeLessThan(medianOf(b10.pager.map((r) => r.endSec)));
+    const vsPager = b11.game.map((r, i) => {
+      const [a, b] = [formatGameTime(r.endSec), formatGameTime(b10.pager[i].endSec)];
+      return a === b ? "same" : r.endSec > b10.pager[i].endSec ? "longer" : "shorter";
+    });
+    expect(vsPager).toEqual(["longer", "same", "same", "same", "shorter"]);
+    for (const r of b11.game) {
+      const seed = `0x${r.seed.toString(16)}`;
+      // It answers a lone node 5 s after the page opens, inside the 45 s a
+      // leak is silent, so the runbook never comes to hold one; no crash.
+      expect(r.runbookHolds, seed).toEqual([]);
       expect(r.pages.crashes, seed).toBe(0);
     }
-    // On the healthy board every leak after the purchase is the runbook's.
-    for (const { r } of b11.ask) {
-      expect(r.pages.runbookFixes).toBeGreaterThan(0);
-      expect(r.decisions.filter((d) => d.kind === "replace")).toEqual([]);
-    }
   }, SHORT_TIMEOUT_MS);
 
-  it("the density, recorded not tuned: under the 10-12 target; since C3 one game run (0xabcd) lives through its ten minutes", () => {
-    const game = b11Summarize("B11 RunbookPagerBot, On Call as shipped (TRAFFIC_BURST on), cap 15:00", b11.game);
-    const ask = b11Summarize("B11 the schedule's ask, RunbookPagerBot, healthy board", b11.ask);
-    const before = b11Summarize("B11 the schedule's ask, PagerBot, no runbook, same window", b11.askBefore);
-    // The schedule alone: every window is whole, and the runbook takes the
-    // leaks out of it, so the ask drops below PagerBot's on every seed and
-    // stays under the target's 10.
+  it("DIRECTION's trust prediction is met: RunbookTrustingBot ends no earlier than IdleBot on any seed (pinned)", () => {
+    b11Summarize("B11 RunbookTrustingBot (every leak to the runbook), On Call as shipped, cap 20:00", b11.trusting);
+    b11Summarize("B11 IdleBot (the B10 runs), same window", b10.idle);
+    expect(b11.trusting.map((r) => formatGameTime(r.endSec))).toEqual(C5_TRUSTING_ENDS);
     for (let i = 0; i < GO_SEEDS.length; i++) {
-      expect(ask[i].full).toBe(true);
-      expect(ask[i].n).toBeLessThan(before[i].n);
-      expect(ask[i].per10).toBeLessThan(10);
+      expect(b11.trusting[i].endSec, `0x${GO_SEEDS[i].toString(16)}`).toBeGreaterThanOrEqual(b10.idle[i].endSec);
     }
-    // As shipped, one run lives through the window since C3 (0xabcd; before
-    // it none did: see the B11 and C3 tables at the top for what ends them),
-    // and over the time alive the rate is under 10.
-    expect(game.map((w) => w.full)).toEqual([false, false, true, false, false]);
-    expect(medianOf(game.map((w) => w.per10))).toBeLessThan(10);
+    // Where its first Compute is a lone node at the alert the runbook holds
+    // it, nobody answers, and the run is IdleBot's to the tenth (before C5
+    // the runbook restarted it offline, and 0x5eed and 0x1234 ended 1-4 s
+    // sooner than IdleBot).
+    const holds = b11.trusting.map((r) => r.runbookHolds.map((h) => `${formatGameTime(h.t)} ${h.type} x${h.instances}`));
+    expect(holds).toEqual([["3:45.1 compute x1"], [], ["3:45.1 compute x1"], ["3:45.1 compute x1"], []]);
+    for (const i of [0, 2, 3]) expect(formatGameTime(b11.trusting[i].endSec)).toBe(formatGameTime(b10.idle[i].endSec));
   }, SHORT_TIMEOUT_MS);
 
-  it.runIf(SWEEP)("SS_SWEEP: the other players and boards, the same window", () => {
-    const rows = (bot, opts = {}) =>
-      GO_SEEDS.map((seed) => {
-        const r = playOnCall({ bot, seed, capSec: B11_CAP_SEC, ...opts });
-        return { r, from: boughtAt(r) ?? b11.game[GO_SEEDS.indexOf(seed)].from };
-      });
-    b11Summarize("B11 PagerBot, no runbook, On Call as shipped, same window", rows(PagerBot));
-    b11Summarize("B11 RunbookTrustingBot (every leak to the runbook), On Call as shipped", rows(RunbookTrustingBot));
+  it.runIf(SWEEP)("SS_SWEEP: the other boards and conditions, the same window", () => {
+    const rows = (bot, opts = {}) => GO_SEEDS.map((seed) => playOnCall({ bot, seed, capSec: B11_CAP_SEC, ...opts }));
     b11Summarize("B11 RunbookPagerBot, random events off", rows(RunbookPagerBot, { events: false }));
+    b11Summarize("B11 PagerBot, no runbook, random events off", rows(PagerBot, { events: false }));
     b11Summarize("B11 RunbookPagerBot, + ALB + Compute", rows(RunbookPagerBot, { board: redundantOnCallBoard }));
-    b11Summarize("B11 PagerBot, no runbook, + ALB + Compute, same window", rows(PagerBot, { board: redundantOnCallBoard }));
+    b11Summarize("B11 PagerBot, no runbook, + ALB + Compute", rows(PagerBot, { board: redundantOnCallBoard }));
+    // ScriptBot's board, the runbook arm and the no-runbook arm (C1's pinned
+    // ScriptBot and ScriptIdle are the runbook arm).
+    b11Summarize("B11 ScriptBot (the C1 runs' bot)", rows(ScriptBot));
+    b11Summarize("B11 ScriptBot without the runbook step", withoutRunbookStep(() => rows(ScriptBot)));
+    b11Summarize("B11 ScriptIdle without the runbook step", withoutRunbookStep(() => rows(ScriptIdle)));
   }, B11_TIMEOUT_MS);
 });
 
@@ -4266,9 +4619,11 @@ describe("C1: ScriptBot's build script", () => {
 // C2 (no scale-in during a restart) moved 0x1234 from 8:35.2 to 8:03.8 (the
 // C2 table at the top); the other four and ScriptIdle are unchanged. C3 (the
 // Node down warning) moved every ScriptBot run and four ScriptIdle runs, and
-// 0x7777 reaches 20:00 (the C3 table at the top).
+// 0x7777 reaches 20:00 (the C3 table at the top). C5 (the runbook at the
+// alert, where there is a spare) moved every ScriptIdle run and no ScriptBot
+// end (the C5 table at the top).
 const C1_SCRIPT_ENDS = ["19:36.5", "7:05.2", "14:13.0", "13:03.1", "20:00.0"];
-const C1_IDLE_ENDS = ["11:30.8", "5:55.1", "5:06.3", "7:35.5", "7:16.0"];
+const C1_IDLE_ENDS = ["6:22.0", "7:17.8", "5:18.1", "5:24.3", "8:05.3"];
 const C1_BUILDS = [
   "0:00.1 0:00.1 0:00.1 3:00.1 3:00.1 3:02.0",
   "0:00.1 0:00.1 0:00.1 3:00.1 3:00.1 3:00.1",
@@ -4335,9 +4690,17 @@ describe("C1: the phase C baseline, ScriptBot and ScriptIdle on today's rules (B
       expect(r.decisions, seed).toEqual([]);
       expect(r.survived, seed).toBe(false);
       expect(r.endSec, seed).toBeLessThan(15 * 60);
-      // The runbook it bought answered leaks for it.
-      expect(r.pages.runbookFixes, seed).toBeGreaterThan(0);
     }
+    // C5: the runbook it bought at 3:00.1 meets the 3:00 leak on the next
+    // frame (Monitoring: the alert is the warning). It restarts a fleet with
+    // room for its surge and holds the rest: the leaking Compute was a lone
+    // node on 0x0f0f and a fleet at the cap on 0xabcd, and so were the later
+    // ones, so there it never acted; what it held nobody answered.
+    const first = (r) => [...r.runbookActs, ...r.runbookHolds].map((x) => x.t).sort((a, b) => a - b)[0];
+    expect(c1.idle.map((r) => formatGameTime(first(r)))).toEqual(Array(5).fill("3:00.2"));
+    expect(c1.idle.map((r) => r.runbookActs.length > 0)).toEqual([true, true, false, false, true]);
+    expect(c1.idle.map((r) => r.runbookHolds.length > 0)).toEqual([true, true, true, true, false]);
+    expect(c1.idle.map((r) => r.pages.runbookFixes > 0)).toEqual([true, true, false, false, true]);
   }, SHORT_TIMEOUT_MS);
 
   it.runIf(SWEEP)("SS_SWEEP: the floor and the ceiling beside it, and ScriptBot's causes one at a time", () => {
