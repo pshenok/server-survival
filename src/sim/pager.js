@@ -32,7 +32,7 @@
 //                 in-flight work finishes (zero downtime). There is no surge
 //                 instance, so the rest need the headroom: at the ASG's 75%
 //                 target a fleet of 2 runs its survivor at about 150% for
-//                 the 6 s (measured in tests/sim/pager.test.mjs). The
+//                 the 6 s (computed in the tests/sim/pager.test.mjs header). The
 //                 restarting instance also still counts in totalLoad's
 //                 denominator, so the scaler does not see it go. On a lone node
 //                 the whole node is offline for 6 s: unroutable, so upstream
