@@ -684,24 +684,41 @@ describe("survival fleet — fleet_of_four through the real ASG engine", () => {
     createConnection(asg.id, db.id);
     toggleAutoscaling(asg);
 
+    // Load rises from 6 to 16 rps at 0.1 rps a second, then holds. A Compute
+    // instance serves 4 READs at a time for 0.6 s, so 16 rps keeps about 9.6
+    // in flight: three instances (12 slots) would run at 80%, over survival's
+    // 75% scale-out target, so FOUR is the right size by the end, and the
+    // fleet has to grow there while the load climbs.
+    //
+    // Re-proven for knee step 5 (ASG on smoothedLoad in survival). This proof
+    // used to hold 12 rps from a cold start: 7.2 in flight, so 3 instances
+    // (60%) are the right size, and the fleet reached 4 only because the
+    // old engine scaled out late, while the SQS backlog kept growing behind
+    // it, and overshot. The step-5 engine boots before the backlog builds and
+    // settles that run at 3 on this seed (seeds 2 and 3 still touch 4 through
+    // queue pressure). The cold start also bled reputation to ~10 on both
+    // engines, the knee's first seconds on one instance at 1.8x its
+    // throughput.
     const dt = 0.1;
     let maxFleet = 0;
     let minRep = 200;
-    for (let i = 0; i < 1200; i++) {
-      STATE.currentRPS = 12; // a hair above one instance, the L16 regime
+    for (let i = 0; i < 1500; i++) {
+      STATE.currentRPS = Math.min(16, 6 + 0.1 * STATE.elapsedGameTime);
       survivalFrame(dt, { rampRPS: false, interventions: false });
       if (asg.instances > maxFleet) maxFleet = asg.instances;
       if (STATE.reputation < minRep) minRep = STATE.reputation;
-      if (maxFleet >= 4 && STATE.reputation > 90) break;
+      if (maxFleet >= 4 && achievements.isUnlocked("fleet_of_four")) break;
     }
 
-    // Calibration: fleet reaches 4 READY instances at ~t=30 with a rep floor
-    // of 26 (alive), then recovers past 90. FIVE ready instances was
-    // measured rep-lethal (< -1000): the load-failure roll prices every
-    // sustained-pressure window, which is why the def (and the issue's own
-    // threshold text) says 4.
+    // Calibration (6 seeds): 4 READY instances at t=68.6 s, at about 12.9
+    // rps (a pull-fed fleet reads saturated whenever its queue holds a
+    // backlog, so it grows ahead of the load), with reputation never off 100
+    // and zero failed requests. The engine before step 5 got there at 79.7 s
+    // with a reputation floor of 8 (84 failures). FIVE ready instances was
+    // measured rep-lethal (< -1000) on the old failure roll: the def (and the
+    // issue's own threshold text) says 4.
     expect(maxFleet).toBeGreaterThanOrEqual(4);
-    expect(minRep).toBeGreaterThan(0);
+    expect(minRep).toBeGreaterThan(90);
     expect(STATE.reputation).toBeGreaterThan(90);
     expect(achievements.isUnlocked("fleet_of_four")).toBe(true);
   }, 60000);

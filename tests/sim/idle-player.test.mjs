@@ -76,6 +76,17 @@
 // of main's on the same code. Over 128 seeds the knee moves mean time to
 // death by 0.0 +/- 1.7 s. The tables and the stop-the-line gate (32 seeds,
 // means) are in failure-knee.test.mjs.
+//
+// Since knee step 5 (unit 3) a survival ASG scales on smoothedLoad (75% of
+// capacity out, 40% in, see asg-smoothed-load.test.mjs), which moves arm (b)
+// and leaves arm (a), which has no ASG, where step 4 put it. Arm (b), all 8
+// seeds, measured 2026-12-08 with SS_SWEEP=1:
+//   0x5eed 4:07.2  0x1234 6:21.8  0xabcd 2:37.4  0x0f0f 4:24.4
+//   0x7777 5:04.6  0xbeef 2:37.8  0xc0de 6:25.7  0x2468 4:44.4
+//   median time to game over 4:34.4 (274.4 s) over all 8, 4:24.4 over the 5
+//   gate seeds (main: 1:49.0 and 1:55.2); largest ready fleet 4-5 (main: 2).
+// Every run still ends on reputation, none near 10:00, so the bot comparison
+// of unit 5 still needs a board or a player that outlasts the ramp.
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";

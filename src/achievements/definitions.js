@@ -170,8 +170,10 @@ export const ACHIEVEMENT_DEFS = [
     // failure roll (2×(load−0.5) past 50% load) prices every util-triggered
     // scale-out in failures, and holding the pressure a FIFTH instance needs
     // was measured rep-lethal (< −1000) on a standalone board, while 4 ready
-    // instances is provably reachable alive (proof run: fleet 4, rep floor
-    // 26, recovered past 90). The id says what the check counts.
+    // instances is provably reachable alive (the proof run is in
+    // tests/sim/achievements-proofs.test.mjs: since #74 step 5 a queue-fed
+    // fleet follows a 6 -> 16 rps climb to 4 with reputation at 100). The id
+    // says what the check counts.
     { id: "failover_proven", tier: "gold", checkKind: "poll",
         check: (c) => c.survival && c.nodeFailures > 0 && c.reputation >= 90 },
     { id: "second_chance", tier: "silver", checkKind: "poll",
