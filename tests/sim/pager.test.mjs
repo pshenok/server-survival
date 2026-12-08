@@ -5249,11 +5249,19 @@ describe("C6: TRAFFIC_BURST is 2x for 30 s in On Call, 3x everywhere else", () =
       i18n.setLocale("en");
       spy.mockRestore();
     }
+    // What the player sees: the toast and the event bar's icon.
+    const lastToast = () => [...document.querySelectorAll("#intervention-warnings .intervention-warning")].at(-1)?.textContent ?? "";
+    const barIcon = () => document.getElementById("active-event-icon").textContent;
+
     resetWorld({ gameMode: "survival" });
     STATE.pager.enabled = true;
     triggerRandomEvent("TRAFFIC_BURST", 30000);
     expect(lastWarning()).toBe("TRAFFIC BURST: 2x requests for 30s");
     expect(lastWarning()).toBe(i18n.t("oncall_burst_warning", { x: CONFIG.pager.burstMultiplier, s: 30 }));
+    // No emoji anywhere on it: not in the text, not as the toast's badge, not
+    // on the event bar.
+    expect(lastToast().trim()).toBe("TRAFFIC BURST: 2x requests for 30s");
+    expect(barIcon()).toBe("");
     endRandomEvent();
     // A resume after a pause starts the burst again with the seconds it had
     // left, and the On Call text says how many.
@@ -5265,6 +5273,11 @@ describe("C6: TRAFFIC_BURST is 2x for 30 s in On Call, 3x everywhere else", () =
     triggerRandomEvent("TRAFFIC_BURST", 30000);
     expect(lastWarning()).toBe(i18n.t("traffic_burst_warning"));
     expect(lastWarning()).toContain("3×");
+    // Classic's toast keeps its badge and its bar its rocket, as before.
+    expect(lastToast()).toContain("📢");
+    expect(lastToast()).toContain(i18n.t("traffic_burst_warning"));
+    expect(barIcon()).toBe("🚀");
+    endRandomEvent();
 
     // No locale's On Call warning carries an emoji, and each fills both
     // numbers in.

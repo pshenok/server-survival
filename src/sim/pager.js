@@ -206,7 +206,9 @@
 // outage), and at 2x the request rate for its 30 s instead of Classic's 3x
 // (CONFIG.pager.burstMultiplier, core/events.js trafficBurstMultiplier;
 // phase C unit 6), with its own warning, "TRAFFIC BURST: 2x requests for
-// 30s". Classic and campaign levels 14 and 25 keep all four, the burst at 3x.
+// 30s", and no emoji on its toast or the event bar (addInterventionWarning's
+// `icon: false`). Classic and campaign levels 14 and 25 keep all four, the
+// burst at 3x, with their icons.
 //
 // WHEN THE PLAYER HEARS OF A PAGE (phase B unit 9): Monitoring decides.
 // pageNotice() is the rule the page card (src/ui/oncall-ui.js) follows; the
