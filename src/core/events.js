@@ -159,7 +159,9 @@ function endMaliciousSpike() {
 
 // ==================== INTERVENTION MECHANICS ====================
 
-function addInterventionWarning(message, type = "warning", duration = 4000) {
+// `icon: false` leaves out the emoji badge every other toast carries: On
+// Call's own warnings (its burst, phase C unit 6) are plain text, no emoji.
+function addInterventionWarning(message, type = "warning", duration = 4000, { icon = true } = {}) {
     const warningsContainer = document.getElementById("intervention-warnings");
     if (!warningsContainer) return;
 
@@ -172,10 +174,16 @@ function addInterventionWarning(message, type = "warning", duration = 4000) {
 
     warning.className = `intervention-warning ${typeStyles[type] || typeStyles.warning
         } border-2 rounded-lg px-6 py-3 mb-2 shadow-lg`;
-    warning.innerHTML = `
+    warning.innerHTML = icon
+        ? `
         <div class="flex items-center gap-3">
             <span class="text-2xl">${type === "danger" ? "⚠️" : type === "info" ? "✅" : "📢"
         }</span>
+            <span class="font-bold text-lg">${message}</span>
+        </div>
+    `
+        : `
+        <div class="flex items-center gap-3">
             <span class="font-bold text-lg">${message}</span>
         </div>
     `;
@@ -474,16 +482,19 @@ function triggerRandomEvent(
             // and its warning. `duration` (ms) is what is left on a resume
             // after a pause, so the On Call text counts what is left.
             const multiplier = trafficBurstMultiplier();
-            addInterventionWarning(
-                isOnCallRun()
-                    ? i18n.t('oncall_burst_warning', {
+            if (isOnCallRun()) {
+                addInterventionWarning(
+                    i18n.t('oncall_burst_warning', {
                         x: multiplier,
                         s: Math.ceil(duration / 1000),
-                    })
-                    : i18n.t('traffic_burst_warning'),
-                "warning",
-                8000
-            );
+                    }),
+                    "warning",
+                    8000,
+                    { icon: false }
+                );
+            } else {
+                addInterventionWarning(i18n.t('traffic_burst_warning'), "warning", 8000);
+            }
             STATE.intervention.trafficBurstMultiplier = multiplier;
             break;
         }
@@ -599,7 +610,9 @@ function showActiveEventBar(eventType) {
     const config = eventConfig[eventType] || eventConfig["COST_SPIKE"];
 
     bar.className = `fixed top-0 left-0 right-0 h-8 z-40 ${config.color}`;
-    icon.textContent = config.icon;
+    // On Call's burst (its only random event) shows no emoji, as its warning
+    // does not (phase C unit 6); Classic keeps every icon.
+    icon.textContent = isOnCallRun() ? "" : config.icon;
     text.textContent = config.text;
     bar.classList.remove("hidden");
     // Moves the HUD below the banner (--hud-top in style.css).
