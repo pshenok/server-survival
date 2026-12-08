@@ -62,6 +62,9 @@ import { tickStream } from "../sim/stream.js";
 // ticked from update() and skipped by processQueue().
 import { initGpu, startModelLoad, tickGpu } from "../sim/gpu.js";
 import { initInfgw, tickInfgw } from "../sim/infgw.js";
+// The On Call pager (v3.2): a paged node's capacity comes from its page,
+// per instance (see getEffectiveCapacity). null for every unpaged node.
+import { pagerCapacityUnits } from "../sim/pager.js";
 import { serviceGroup } from "../../game.js";
 
 export class Service {
@@ -673,7 +676,10 @@ export class Service {
       const pipelineTarget = capacity + 2;
       let freeSlots = pipelineTarget - (this.processing.length + this.queue.length + this.incomingCount);
 
-      if (freeSlots > 0) {
+      // A node the pager has offline (crashed, or restarting) pulls nothing:
+      // the +2 buffer above would otherwise drag work out of a healthy queue
+      // into a node that cannot run it.
+      if (freeSlots > 0 && !this.page?.offline) {
         // Find upstream SQS services
         const upstreamSQS = STATE.services.filter(s =>
           s.type === 'sqs' &&
@@ -1061,6 +1067,17 @@ export class Service {
     // no-op there.
     let capacity = this.config.capacity * (this.instances || 1);
 
+    // The pager's per-instance hook (On Call, src/sim/pager.js): a leaking
+    // node runs every instance at the leak's share, a rolling restart takes
+    // exactly one instance out, a crash or a lone restart takes the node to
+    // 0. In units of one ready instance; null (no page) leaves the line
+    // above alone, so every unpaged node, and so every campaign and sandbox
+    // node, computes exactly what it did.
+    const pagedUnits = pagerCapacityUnits(this);
+    if (pagedUnits !== null && pagedUnits > 0) {
+      capacity = Math.max(1, Math.floor(this.config.capacity * pagedUnits));
+    }
+
     // Apply health-based reduction
     const criticalHealth = CONFIG.survival.degradation?.criticalHealth || 30;
     if (this.health < criticalHealth) {
@@ -1078,6 +1095,9 @@ export class Service {
     if (this.isDisabled) {
       return 0;
     }
+    // ...or offline for the pager. Checked here, after the reductions above,
+    // because each of them floors at 1 slot.
+    if (pagedUnits === 0) return 0;
 
     return capacity;
   }

@@ -646,6 +646,7 @@ export const ZH_TRANSLATIONS = {
     "fail_inference": "AI 推理",
     "fail_slo_timeout": "超过时限",
     "fail_gpu_only": "GPU 只处理推理",
+    "fail_oom": "内存耗尽",
     "soft_bad_answer": "答错了",
     "soft_slow": "太慢了",
     "goodput_label": "有效吞吐 (30 秒)",

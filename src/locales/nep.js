@@ -646,6 +646,7 @@ export const NE_TRANSLATIONS = {
     "fail_inference": "AI इन्फरेन्स",
     "fail_slo_timeout": "म्याद नाघ्यो",
     "fail_gpu_only": "GPU ले इन्फरेन्स मात्र गर्छ",
+    "fail_oom": "मेमोरी सकियो",
     "soft_bad_answer": "गलत उत्तर",
     "soft_slow": "ढिलो",
     "goodput_label": "गुडपुट (30s)",

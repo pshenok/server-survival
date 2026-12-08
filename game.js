@@ -39,6 +39,10 @@ import {
 import { checkSmartHints } from "./src/core/hints.js";
 import { upkeepInstanceFactor } from "./src/sim/autoscaling.js";
 import { resetResilience } from "./src/sim/circuit-breaker.js";
+// The On Call pager (v3.2): survival's incidents, ticked after the random
+// events; a new run starts it clean. Off for players until its UI lands
+// (CONFIG.pager.enabled).
+import { resetPager, updatePager } from "./src/sim/pager.js";
 import { recomputePower } from "./src/sim/power.js";
 import { getRollingGoodput, metricsTick, resetMetrics } from "./src/core/metrics.js";
 import { renderMetricsPanel } from "./src/ui/metrics-panel.js";
@@ -586,6 +590,9 @@ function resetGame(mode = "survival") {
     STATE.autoRepairEnabled = false;
     resetMetrics();
     resetResilience();
+    // The pager belongs to the run: no page outlives it, and the first slot
+    // of the new one is at the unlock time on the clock rewound above.
+    resetPager();
     // Dispose the floating failure labels (#156) — a badge anchored to a
     // node from the previous run is both meaningless and a texture leak.
     clearFailureBadges();
@@ -1219,6 +1226,7 @@ function animate(time) {
     // Intervention mechanics updates
     updateTrafficShift(dt);
     updateRandomEvents(dt);
+    updatePager(dt);
     updateServiceHealthIndicators();
     updateActiveEventTimer();
     processAutoRepair(dt);

@@ -646,6 +646,7 @@ export const IT_TRANSLATIONS = {
     "fail_inference": "AI Inferenza",
     "fail_slo_timeout": "Scadenza superata",
     "fail_gpu_only": "Le GPU servono solo inferenza",
+    "fail_oom": "Memoria esaurita",
     "soft_bad_answer": "Risposta sbagliata",
     "soft_slow": "In ritardo",
     "goodput_label": "GOODPUT (30s)",

@@ -646,6 +646,7 @@ export const PT_BR_TRANSLATIONS = {
     "fail_inference": "AI Inferência",
     "fail_slo_timeout": "Prazo estourado",
     "fail_gpu_only": "GPUs só atendem inferência",
+    "fail_oom": "Memória esgotada",
     "soft_bad_answer": "Resposta ruim",
     "soft_slow": "Resposta lenta",
     "goodput_label": "Goodput (30s)",

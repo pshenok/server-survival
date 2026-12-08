@@ -121,8 +121,21 @@ export const STATE = {
     resilience: {
         trips: 0,       // circuit breakers opened this session
         retries: 0,     // requests retried via a healthy peer
-        outages: 0,     // SERVICE_OUTAGE events (random or campaign-forced)
+        outages: 0,     // SERVICE_OUTAGE events (random or campaign-forced),
+                        // and the pager's OOM crashes (src/sim/pager.js)
         drained: 0,     // requests recovered by a DLQ auto-drain (#234)
+    },
+
+    // The On Call pager (src/sim/pager.js), survival only. resetPager() owns
+    // this, from resetGame() and loadGameState(). Plain data only: a save
+    // spreads STATE, so a page names its node by id and never holds the
+    // Service itself (the Service holds the page, as service.page).
+    pager: {
+        enabled: false,
+        nextPageAt: 0,
+        pages: [],
+        seq: 0,
+        stats: { opened: 0, fixed: 0, fixSecTotal: 0, crashes: 0 },
     },
 
     // AI Wave session counters (#87), the resilience-counter precedent:

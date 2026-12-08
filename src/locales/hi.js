@@ -669,6 +669,7 @@ export const HI_TRANSLATIONS = {
     "fail_inference": "AI Inference",
     "fail_slo_timeout": "Deadline पार",
     "fail_gpu_only": "GPU सिर्फ़ inference serve करते हैं",
+    "fail_oom": "Memory ख़त्म",
     "soft_bad_answer": "खराब जवाब",
     "soft_slow": "धीमा",
     "goodput_label": "GOODPUT (30s)",

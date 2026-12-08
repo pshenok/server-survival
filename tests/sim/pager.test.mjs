@@ -1,0 +1,844 @@
+// The On Call pager, phase A unit 5 (v3.2 "On Call"): src/sim/pager.js with
+// the memory-leak page only and no UI, plus the IdleBot vs PagerBot
+// go/no-go the plan puts before any UI is built.
+//
+// What is pinned here, from the backlog's B5 test list:
+//   - pages never fire outside survival: sandbox, and campaign levels 14 and
+//     25, which run survival's shifts and events, never page; the same loop
+//     in survival does (both directions, like the knee's switch test)
+//   - the schedule: first page at 3:00, then one every 60-80 s, drawn from
+//     Math.random, only Compute and Container, never two on one node
+//   - the warning phase has no effect; capacity falls in the failing phase;
+//     the OOM crash after the ramp (offline, OOM failures, an outage on the
+//     resilience counter), then the leak starts again; a page never resolves
+//     itself and repair or auto-repair does not clear it
+//   - Restart on an ASG fleet of 2+ fails nothing and on a lone node does
+//   - Replace keeps id, links, tier and ASG, costs the build price, clears
+//     the leak, and has no downtime (also mid-crash)
+//   - resetGame and loadGameState clear the pager
+//   - the leak battery: the cardinal invariant on leaking, crashed and
+//     restarting nodes
+//   - the GO/NO-GO measurement, IdleBot vs PagerBot on the survival harness
+//
+// ---------------------------------------------------------------------------
+// GO/NO-GO, measured 2026-12-08 on the survival-run harness (real resetGame,
+// animate()'s frame order, dt 0.1, Math.random pinned per seed), the first 5
+// SEEDS of reference-board.mjs, the on-call board below (reference board,
+// Compute T3 on an ASG, DB, Cache and Search T3, auto-repair on, $500 in the
+// bank), pager on with the shipped CONFIG.pager numbers, untuned.
+// "per 10" = PagerBot decisions per 10 minutes after minute 10.
+//
+// Random events OFF (the gate runs this, to 15:00; SS_SWEEP=1 to 25:00):
+//              IdleBot                 PagerBot (cap 25:00)       PagerBot (cap 15:00)
+//   seed    end    minRep  pages    end     minRep per 10      end     minRep per 10
+//   0x5eed  4:08.4  -0.8  1, 1 OOM   22:03.2  -4.0   9.1      survived  96.2  10.0
+//   0x1234  4:08.3  -0.5  1, 1 OOM   survived 91.1   8.7      survived  91.1   8.0
+//   0xabcd  4:09.1  -1.8  1, 1 OOM    7:38.5  -1.6   n/a       7:38.5   -1.6   n/a
+//   0x0f0f  5:11.5  -0.9  1, 1 OOM   16:25.1  -1.1   7.8      survived  88.7   8.0
+//   0x7777  4:09.8  -1.5  1, 1 OOM   23:08.2  -4.7   9.1      survived  84.4  10.0
+//   median  4:09.1                   22:03.2         8.9      15:00            9.0
+// Control, pager OFF, same board, nobody playing: survives 25:00 on all 5
+// seeds, min reputation 90.2-96.2. That is #74 exactly: a competent board
+// left alone never loses.
+//
+// Random events ON, as the game ships them (SS_SWEEP=1, cap 25:00):
+//   pager off, idle    10:49.7  9:33.3  7:03.8  7:33.6  7:06.1   median 7:33.6
+//   pager on, IdleBot   4:08.1  3:40.2  3:39.7  4:09.6  4:06.8   median 4:06.8
+//   pager on, PagerBot  8:33.3  3:40.2  3:39.7  7:05.4 18:41.0   median 7:05.4
+//   PagerBot per 10 after 10:00: 9.2 on the one run that got there.
+// Here a SERVICE_OUTAGE on the one ALB or Compute ends most runs before
+// minute ten whoever plays, and the pager's draws at each slot reshuffle
+// which event lands when (0x1234 and 0xabcd die at 3:40 to an outage in the
+// warning phase, before either bot has anything to do).
+//
+// VERDICT: GO. With random events off (unit 9 retires three of the four;
+// TRAFFIC_BURST stays, so this is the kinder case) the gap is wide: median
+// 4:09 idle against 22:03 answering. Four IdleBot runs end within 8 s of
+// their first OOM crash (it lands at 4:05, 3:00 + 45 s + 20 s); the fifth
+// survives it and dies in the next failing phase. Decisions per 10 minutes
+// after 10:00 move from 0 to 7.8-10.0, at or under the low end of the plan's
+// 10-12 target for after the runbook (unit 10). With the events as shipped
+// the gap narrows (median 4:07 against 7:05, PagerBot ahead on 3 seeds and
+// level on the 2 that an outage ends at 3:40) because the events, not the
+// pager, end most runs.
+//
+// What ends the PagerBot runs (traced on 0xabcd, 0x0f0f and 0x5eed): a
+// rolling restart with one instance out, then a traffic shift (Write Flood,
+// Full-Text Flood) on top. The survivors' queues fill (QUEUE_FULL), the
+// Compute breaker trips and CIRCUIT_OPEN takes reputation from 100 to under
+// 10 in two seconds at 37-83 rps. Two causes, both left as found:
+//   - a rolling restart has no surge: with the ASG holding util near its
+//     0.75 target, a fleet of 2 runs its survivor at about 150% for 6 s
+//     (3 instances 112%, 5 instances 94%). "Zero failures" holds only with
+//     headroom, which is what the Restart test below runs with.
+//   - the restarting instance still counts in totalLoad's denominator, so
+//     the ASG never sees the capacity it lost and does not scale out.
+// A surge instance (boot the replacement first) or counting the restarting
+// instance as not ready would answer both; that is a design call for the
+// UI and runbook units, not a constant to tune here.
+// ---------------------------------------------------------------------------
+
+import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from "vitest";
+import { STATE, CONFIG, resetWorld, place, connect } from "../helpers/sim-world.mjs";
+import {
+  SEEDS,
+  buildReferenceBoard,
+  frame as sweepFrame,
+  medianOf,
+  mulberry32,
+  REFERENCE_MIX,
+  totalFailures,
+} from "../helpers/reference-board.mjs";
+import {
+  IdleBot,
+  PagerBot,
+  PAGER_BOT_REACT_SEC,
+  formatGameTime,
+  runSurvival,
+} from "../helpers/survival-run.mjs";
+import { REAL_RANDOM, frame as campaignFrame } from "../helpers/campaign-play.mjs";
+import { resetGame } from "../../game.js";
+import { spawnRequest } from "../../src/core/actions.js";
+import { processAutoRepair } from "../../src/core/economy.js";
+import { FAIL_REASONS } from "../../src/core/failure-reasons.js";
+import { saveGameState, loadGameState } from "../../src/persistence/save-load.js";
+import { toggleAutoscaling, refreshSatellites } from "../../src/sim/autoscaling.js";
+import { isRoutable } from "../../src/sim/circuit-breaker.js";
+import {
+  openLeakPage,
+  pagerCapacityUnits,
+  replaceCost,
+  replaceNode,
+  resetPager,
+  restartNode,
+  updatePager,
+} from "../../src/sim/pager.js";
+import { deleteObject } from "../../src/sim/topology.js";
+import { startCampaignLevel } from "../../src/ui/campaign-ui.js";
+
+const SWEEP = process.env.SS_SWEEP === "1";
+const LEAK = CONFIG.pager.leak;
+const DT = 0.1;
+const SHORT_TIMEOUT_MS = 20_000;
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  Math.random = REAL_RANDOM;
+});
+afterAll(() => resetWorld());
+
+// A survival world with the reference board at a fixed RPS, the pager on and
+// its scheduler parked (nextPageAt = Infinity), so a test opens exactly the
+// pages it names and Math.random is never drawn by the pager.
+function survivalWorld({ seed = 0x5eed, rps = 5, board = buildReferenceBoard } = {}) {
+  resetWorld({ money: 1e9, gameMode: "survival" });
+  vi.spyOn(Math, "random").mockImplementation(mulberry32(seed));
+  const nodes = board();
+  STATE.trafficDistribution = { ...REFERENCE_MIX };
+  STATE.currentRPS = rps;
+  STATE.pager.enabled = true;
+  STATE.pager.nextPageAt = Infinity;
+  return nodes;
+}
+
+// One frame: the reference-board frame (animate()'s order) plus the pager,
+// where animate() ticks it. Fake timers, when on, advance with the frame so
+// failRequest's 500 ms fade-out removes failed requests as the game does.
+function tick(dt = DT) {
+  sweepFrame(dt);
+  updatePager(dt);
+  if (vi.isFakeTimers()) vi.advanceTimersByTime(dt * 1000);
+}
+
+function runFor(seconds, each = null) {
+  const n = Math.round(seconds / DT);
+  for (let i = 0; i < n; i++) {
+    tick();
+    if (each) each();
+  }
+}
+
+// The reference board with its Compute at tier 3 (capacity 18), so a leak's
+// fall is visible in whole slots.
+function referenceBoardT3() {
+  const nodes = buildReferenceBoard();
+  nodes.compute.upgrade();
+  nodes.compute.upgrade();
+  return nodes;
+}
+
+// An ASG fleet of exactly `n` ready instances, set directly, with the scaler
+// held still (a cooldown that never runs out), so a test is about the page
+// and its fix, not about the scaler retiring instances at a light load.
+function forceFleet(compute, n) {
+  if (!compute.asgEnabled) toggleAutoscaling(compute);
+  compute.instances = n;
+  compute.asgCooldown = Infinity;
+  refreshSatellites(compute);
+}
+
+// ===================================================================== gate
+
+describe("pages fire in survival only", () => {
+  // The scheduler alone, on a board of three leakable nodes, for 400 s of
+  // game time: enough for the 3:00 unlock and three more slots.
+  function scheduleFor(seconds) {
+    const opened = [];
+    for (let t = 0; t < seconds; t += DT) {
+      STATE.elapsedGameTime += DT;
+      const before = STATE.pager.stats.opened;
+      updatePager(DT);
+      if (STATE.pager.stats.opened > before) opened.push(STATE.elapsedGameTime);
+    }
+    return opened;
+  }
+
+  function boardOfComputes() {
+    place("compute");
+    place("compute");
+    place("container");
+  }
+
+  it("sandbox never pages, even with the pager switched on; survival does", () => {
+    resetWorld({ gameMode: "sandbox" });
+    boardOfComputes();
+    STATE.pager.enabled = true;
+    expect(scheduleFor(400)).toEqual([]);
+    expect(STATE.pager.stats.opened).toBe(0);
+
+    // The other direction: the same board and loop in survival pages at 3:00.
+    resetWorld({ gameMode: "survival" });
+    boardOfComputes();
+    STATE.pager.enabled = true;
+    vi.spyOn(Math, "random").mockImplementation(mulberry32(0x5eed));
+    const opened = scheduleFor(400);
+    expect(opened.length).toBeGreaterThan(0);
+    expect(opened[0]).toBeGreaterThanOrEqual(CONFIG.pager.unlockSec - 1e-6);
+    expect(opened[0]).toBeLessThanOrEqual(CONFIG.pager.unlockSec + DT);
+  });
+
+  it("is off in the shipped game until its UI lands, and a run's reset reads the switch", () => {
+    // A leak no player is told about, with no button to fix it, would only
+    // look like a board dying for nothing (CONFIG.pager.enabled).
+    expect(CONFIG.pager.enabled).toBe(false);
+    resetWorld({ gameMode: "survival" });
+    expect(STATE.pager.enabled).toBe(false);
+    place("compute");
+    expect(scheduleFor(400)).toEqual([]);
+  });
+
+  for (const levelId of [14, 25]) {
+    it(`campaign level ${levelId} (survival shifts and events on) never pages`, () => {
+      // The real level start, with a Compute and a Container on its board and
+      // the pager forced on: the mode is what keeps the pager out, not the
+      // switch. Played past 3:00 and two more slots, the level's own events
+      // and shifts running.
+      resetWorld();
+      globalThis.localStorage.setItem(
+        "serverSurvivalCampaignProgress",
+        JSON.stringify({ version: 1, completed: {}, highestUnlocked: 25 })
+      );
+      STATE.animationId = 1; // keep resetGame from starting the rAF loop
+      Math.random = mulberry32(0x5eed);
+      vi.useFakeTimers({ shouldAdvanceTime: false });
+      // Nothing is built, so the level's MALICIOUS traffic breaches and
+      // updateScore warns once per breach; not what this test is about.
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      startCampaignLevel(levelId);
+      expect(STATE.gameMode).toBe("campaign");
+      expect(STATE.campaign.level.enableSurvivalShifts).toBe(true);
+      STATE.money = 1e9;
+      place("compute");
+      place("container");
+      STATE.pager.enabled = true;
+      for (let t = 0; t < 400; t += DT) {
+        campaignFrame(DT);
+        updatePager(DT);
+      }
+      expect(STATE.elapsedGameTime).toBeGreaterThan(CONFIG.pager.unlockSec + 120);
+      expect(STATE.pager.stats.opened).toBe(0);
+      expect(STATE.services.some((s) => s.page)).toBe(false);
+    }, SHORT_TIMEOUT_MS);
+  }
+});
+
+describe("the schedule", () => {
+  function scheduleRun(seed) {
+    resetWorld({ gameMode: "survival" });
+    const nodes = [place("compute"), place("compute"), place("container"), place("db")];
+    STATE.pager.enabled = true;
+    vi.spyOn(Math, "random").mockImplementation(mulberry32(seed));
+    const opens = [];
+    let maxOpenPerNode = 0;
+    for (let t = 0; t < 700; t += DT) {
+      STATE.elapsedGameTime += DT;
+      const before = STATE.pager.pages.length;
+      updatePager(DT);
+      for (const p of STATE.pager.pages.slice(before)) {
+        opens.push({ at: STATE.elapsedGameTime, id: p.serviceId });
+      }
+      const perNode = {};
+      for (const p of STATE.pager.pages) perNode[p.serviceId] = (perNode[p.serviceId] || 0) + 1;
+      maxOpenPerNode = Math.max(maxOpenPerNode, ...Object.values(perNode), 0);
+    }
+    vi.restoreAllMocks();
+    return { nodes, opens, maxOpenPerNode, nextPageAt: STATE.pager.nextPageAt };
+  }
+
+  it("opens the first page at 3:00, then one every 60-80 s, on Compute and Container only", () => {
+    const { nodes, opens } = scheduleRun(0x5eed);
+    // On the first frame at or past 3:00 (0.1 s steps accumulate a rounding
+    // error, so that frame may read 180.1).
+    expect(opens[0].at).toBeGreaterThanOrEqual(CONFIG.pager.unlockSec - 1e-6);
+    expect(opens[0].at).toBeLessThanOrEqual(CONFIG.pager.unlockSec + DT);
+    for (let i = 1; i < opens.length; i++) {
+      const gap = opens[i].at - opens[i - 1].at;
+      expect(gap).toBeGreaterThanOrEqual(CONFIG.pager.minIntervalSec - DT);
+      expect(gap).toBeLessThanOrEqual(CONFIG.pager.maxIntervalSec + DT);
+    }
+    const db = nodes[3];
+    expect(opens.map((o) => o.id)).not.toContain(db.id);
+    // Three leakable nodes, nobody fixing anything: three pages, then the
+    // slots keep coming and find no node free.
+    expect(opens).toHaveLength(3);
+    expect(new Set(opens.map((o) => o.id)).size).toBe(3);
+  });
+
+  it("never holds two pages on one node, keeps scheduling, and is pinned by the seed", () => {
+    const a = scheduleRun(0x1234);
+    expect(a.maxOpenPerNode).toBe(1);
+    expect(a.nextPageAt).toBeGreaterThan(700); // empty slots still advance it
+    const again = scheduleRun(0x1234);
+    expect(again.opens.map((o) => o.at)).toEqual(a.opens.map((o) => o.at));
+    const other = scheduleRun(0xbeef);
+    expect(other.opens.map((o) => o.at)).not.toEqual(a.opens.map((o) => o.at));
+  });
+
+  it("a page whose node is demolished is dropped, not counted as fixed", () => {
+    const { compute } = survivalWorld();
+    openLeakPage(compute);
+    deleteObject(compute.id);
+    tick();
+    expect(STATE.pager.pages).toEqual([]);
+    expect(STATE.pager.stats.fixed).toBe(0);
+  });
+});
+
+// ================================================================ the leak
+
+describe("the memory leak", () => {
+  it("the warning phase has no effect: 45 s of a page are the same run as no page", () => {
+    // Same seed, same board, same RPS; the only difference is a page opened
+    // at t=0. openLeakPage draws nothing from Math.random, so the two runs
+    // share every draw and must agree to the last request.
+    const snapshot = (compute) => ({
+      processed: STATE.requestsProcessed,
+      failures: { ...STATE.failures },
+      reasons: { ...STATE.failuresByReason },
+      reputation: STATE.reputation,
+      money: STATE.money,
+      smoothed: compute.smoothedLoad,
+      capacity: compute.getEffectiveCapacity(),
+    });
+    let c = survivalWorld({ rps: 6 }).compute;
+    runFor(LEAK.warningSec - 0.5);
+    const without = snapshot(c);
+
+    c = survivalWorld({ rps: 6 }).compute;
+    const page = openLeakPage(c);
+    const caps = [];
+    runFor(LEAK.warningSec - 0.5, () => caps.push(c.getEffectiveCapacity()));
+    expect(page.phase).toBe("warning");
+    expect(snapshot(c)).toEqual(without);
+    expect(new Set(caps)).toEqual(new Set([CONFIG.services.compute.capacity]));
+    expect(pagerCapacityUnits(c)).toBeNull();
+  });
+
+  it("then the node's capacity falls for 20 s, and the knee turns that into failures", () => {
+    // 5 rps on a tier-1 Compute: the knee drops nothing at full capacity
+    // (failure-knee.test.mjs), so every failure here is the leak's.
+    const { compute } = survivalWorld({ rps: 5 });
+    const page = openLeakPage(compute);
+    runFor(LEAK.warningSec);
+    expect(totalFailures()).toBe(0);
+
+    const caps = [];
+    const factors = [];
+    runFor(LEAK.rampSec - 0.5, () => {
+      caps.push(compute.getEffectiveCapacity());
+      factors.push(page.factor);
+    });
+    expect(page.phase).toBe("failing");
+    for (let i = 1; i < factors.length; i++) expect(factors[i]).toBeLessThan(factors[i - 1]);
+    for (let i = 1; i < caps.length; i++) expect(caps[i]).toBeLessThanOrEqual(caps[i - 1]);
+    expect(caps[0]).toBeGreaterThan(caps[caps.length - 1]);
+    expect(caps[caps.length - 1]).toBe(
+      Math.max(1, Math.floor(CONFIG.services.compute.capacity * LEAK.floor))
+    );
+    expect(factors[factors.length - 1]).toBeCloseTo(LEAK.floor, 1);
+    expect(totalFailures()).toBeGreaterThan(0);
+    // No crash yet, and the pager has failed nothing itself.
+    expect(STATE.failuresByReason[FAIL_REASONS.OOM]).toBeUndefined();
+  });
+
+  it("an ignored leak ends in an 8 s OOM crash, then leaks again; it never resolves itself", () => {
+    vi.useFakeTimers();
+    const { compute, alb } = survivalWorld({ rps: 5 });
+    const page = openLeakPage(compute);
+    const outagesBefore = STATE.resilience.outages;
+    runFor(LEAK.warningSec + LEAK.rampSec + 0.05);
+
+    expect(page.phase).toBe("crashed");
+    expect(page.offline).toBe(true);
+    expect(compute.getEffectiveCapacity()).toBe(0);
+    expect(isRoutable(compute)).toBe(false);
+    expect(STATE.resilience.outages).toBe(outagesBefore + 1);
+    // What was on the node failed as OOM, through failRequest (counted in
+    // the run's failures; a DLQ never sees it).
+    expect(STATE.failuresByReason[FAIL_REASONS.OOM]).toBeGreaterThan(0);
+    // ...and nothing waits on it: every frame of the crash sweeps it.
+    runFor(LEAK.oomSec / 2, () => {
+      expect(compute.queue).toHaveLength(0);
+      expect(compute.processing).toHaveLength(0);
+    });
+    // The ALB has nowhere else to send READs: they fail upstream.
+    expect(STATE.failuresByReason[FAIL_REASONS.NO_ROUTE]).toBeGreaterThan(0);
+
+    runFor(LEAK.oomSec / 2);
+    expect(page.phase).toBe("warning");
+    expect(page.offline).toBe(false);
+    expect(isRoutable(compute)).toBe(true);
+    expect(compute.getEffectiveCapacity()).toBe(CONFIG.services.compute.capacity);
+
+    // Repair and auto-repair restore HEALTH; neither touches the page.
+    compute.health = 20;
+    STATE.autoRepairEnabled = true;
+    processAutoRepair(DT);
+    compute.health = 50;
+    compute.repair();
+    expect(compute.page).toBe(page);
+
+    // Left alone it crashes again, and again: the page stays open.
+    runFor(2 * (LEAK.warningSec + LEAK.rampSec + LEAK.oomSec));
+    expect(page.crashes).toBeGreaterThanOrEqual(3);
+    expect(STATE.pager.pages).toEqual([page]);
+    expect(STATE.pager.stats.fixed).toBe(0);
+    expect(alb.page ?? null).toBeNull(); // only leakable types ever carry one
+  }, SHORT_TIMEOUT_MS);
+});
+
+// ================================================================= the fixes
+
+describe("Restart", () => {
+  it("on an ASG fleet of 2+ rolls one instance at a time and fails nothing", () => {
+    // Three tier-3 instances at 10 rps: two carry it with room to spare.
+    const { compute } = survivalWorld({ rps: 10, board: referenceBoardT3 });
+    forceFleet(compute, 3);
+    runFor(10);
+    const page = openLeakPage(compute);
+    runFor(LEAK.warningSec + LEAK.rampSec / 2); // well into the failing phase
+    expect(page.phase).toBe("failing");
+    const failuresBefore = totalFailures();
+
+    expect(restartNode(compute)).toBe(true);
+    expect(page.rolling).toBe(true);
+    expect(restartNode(compute)).toBe(false); // already restarting
+    const routable = [];
+    const units = [];
+    const caps = [];
+    runFor(LEAK.restartSec * 3 + 1, () => {
+      routable.push(isRoutable(compute));
+      if (compute.page) {
+        units.push(pagerCapacityUnits(compute));
+        caps.push(compute.getEffectiveCapacity());
+      }
+    });
+    expect(routable.every(Boolean)).toBe(true); // zero downtime
+    // One instance out at a time: never more than n - 1 instances' worth,
+    // in the hook and in the capacity the node actually admits work with.
+    expect(Math.max(...units)).toBeLessThanOrEqual(compute.instances - 1 + 1e-9);
+    expect(Math.min(...units)).toBeGreaterThan(0);
+    expect(Math.max(...caps)).toBeLessThanOrEqual(18 * (compute.instances - 1));
+    expect(Math.min(...caps)).toBeGreaterThan(0);
+    expect(compute.page).toBeNull();
+    expect(totalFailures()).toBe(failuresBefore);
+    expect(STATE.pager.stats.fixed).toBe(1);
+    // The leak is gone: no failing phase, no crash, a minute later.
+    runFor(60);
+    expect(compute.getEffectiveCapacity()).toBe(18 * compute.instances);
+    expect(STATE.failuresByReason[FAIL_REASONS.OOM]).toBeUndefined();
+  }, SHORT_TIMEOUT_MS);
+
+  it("on a lone node takes it offline for 6 s: the traffic with no other path fails", () => {
+    const { compute } = survivalWorld({ rps: 10, board: referenceBoardT3 });
+    runFor(10);
+    const page = openLeakPage(compute);
+    const failuresBefore = totalFailures();
+    expect(restartNode(compute)).toBe(true);
+    expect(page.rolling).toBe(false);
+    expect(isRoutable(compute)).toBe(false);
+    expect(compute.getEffectiveCapacity()).toBe(0);
+    runFor(LEAK.restartSec - 0.5);
+    expect(totalFailures()).toBeGreaterThan(failuresBefore);
+    // ...upstream, as No route. The restart itself kills nothing: what was
+    // already in the node's queue waits for it.
+    expect(STATE.failuresByReason[FAIL_REASONS.OOM]).toBeUndefined();
+    runFor(1);
+    expect(compute.page).toBeNull();
+    expect(isRoutable(compute)).toBe(true);
+    expect(compute.getEffectiveCapacity()).toBe(18);
+  }, SHORT_TIMEOUT_MS);
+
+  it("mid-crash restarts the node and clears the leak", () => {
+    const { compute } = survivalWorld({ rps: 5 });
+    const page = openLeakPage(compute);
+    runFor(LEAK.warningSec + LEAK.rampSec + 1);
+    expect(page.phase).toBe("crashed");
+    expect(restartNode(compute)).toBe(true);
+    expect(isRoutable(compute)).toBe(false);
+    runFor(LEAK.restartSec + 0.5);
+    expect(compute.page).toBeNull();
+    expect(isRoutable(compute)).toBe(true);
+  });
+
+  it("does nothing to a node without a page", () => {
+    const { compute } = survivalWorld();
+    expect(restartNode(compute)).toBe(false);
+    expect(replaceNode(compute)).toBe(false);
+    expect(isRoutable(compute)).toBe(true);
+  });
+});
+
+describe("Replace", () => {
+  it("keeps id, links, tier and ASG settings, costs the build price, and clears the leak at once", () => {
+    const { compute } = survivalWorld({ rps: 5 });
+    compute.upgrade(); // tier 2
+    forceFleet(compute, 2);
+    const page = openLeakPage(compute);
+    runFor(LEAK.warningSec + LEAK.rampSec / 2);
+    expect(page.phase).toBe("failing");
+    expect(compute.getEffectiveCapacity()).toBeLessThan(10 * 2);
+
+    const before = {
+      id: compute.id,
+      connections: [...compute.connections],
+      tier: compute.tier,
+      asg: compute.asgEnabled,
+      instances: compute.instances,
+      inbound: STATE.services.filter((s) => s.connections.includes(compute.id)).map((s) => s.id),
+      services: STATE.services.length,
+      money: STATE.money,
+      spent: STATE.finances.expenses.byService.compute,
+    };
+    expect(replaceCost(compute)).toBe(CONFIG.services.compute.cost);
+    expect(replaceNode(compute)).toBe(true);
+
+    expect(compute.page).toBeNull();
+    expect(STATE.pager.pages).toEqual([]);
+    expect(STATE.services.length).toBe(before.services);
+    expect(STATE.services).toContain(compute);
+    expect(compute.id).toBe(before.id);
+    expect(compute.connections).toEqual(before.connections);
+    expect(
+      STATE.services.filter((s) => s.connections.includes(compute.id)).map((s) => s.id)
+    ).toEqual(before.inbound);
+    expect(compute.tier).toBe(before.tier);
+    expect(compute.asgEnabled).toBe(before.asg);
+    expect(compute.instances).toBe(before.instances);
+    expect(STATE.money).toBe(before.money - CONFIG.services.compute.cost);
+    expect(STATE.finances.expenses.byService.compute).toBe(
+      before.spent + CONFIG.services.compute.cost
+    );
+    // No downtime: routable throughout, full capacity on the same frame.
+    expect(isRoutable(compute)).toBe(true);
+    expect(compute.getEffectiveCapacity()).toBe(10 * 2);
+    runFor(LEAK.warningSec + LEAK.rampSec + LEAK.oomSec);
+    expect(STATE.failuresByReason[FAIL_REASONS.OOM]).toBeUndefined();
+  });
+
+  it("mid-crash brings a fresh node straight back: full health, breaker closed", () => {
+    // At 5 rps the leak's last seconds trip the old node's breaker; the new
+    // node must not inherit it, or it would sit out of rotation anyway.
+    const { compute } = survivalWorld({ rps: 5 });
+    const page = openLeakPage(compute);
+    runFor(LEAK.warningSec + LEAK.rampSec + 1);
+    expect(page.phase).toBe("crashed");
+    compute.health = 35;
+    expect(replaceNode(compute)).toBe(true);
+    expect(compute.breakerState).toBe("closed");
+    expect(compute.health).toBe(100);
+    expect(isRoutable(compute)).toBe(true);
+    expect(compute.getEffectiveCapacity()).toBe(CONFIG.services.compute.capacity);
+  });
+
+  it("is refused without the money, and the page stays", () => {
+    const { compute } = survivalWorld();
+    const page = openLeakPage(compute);
+    STATE.money = CONFIG.services.compute.cost - 1;
+    expect(replaceNode(compute)).toBe(false);
+    expect(STATE.money).toBe(CONFIG.services.compute.cost - 1);
+    expect(compute.page).toBe(page);
+  });
+});
+
+// ============================================================ run boundaries
+
+describe("run boundaries clear the pager", () => {
+  function withOpenPages() {
+    survivalWorld();
+    const c = STATE.services.find((s) => s.type === "compute");
+    openLeakPage(c);
+    STATE.pager.stats.crashes = 3;
+    STATE.pager.nextPageAt = 999;
+    return c;
+  }
+
+  it("resetGame starts the new run with none open and the first slot at 3:00", () => {
+    withOpenPages();
+    const prev = STATE.animationId;
+    STATE.animationId = 1; // keep resetGame from starting the rAF loop
+    resetGame("survival");
+    STATE.animationId = prev;
+    expect(STATE.pager.pages).toEqual([]);
+    expect(STATE.pager.stats).toEqual({ opened: 0, fixed: 0, fixSecTotal: 0, crashes: 0 });
+    expect(STATE.pager.nextPageAt).toBe(CONFIG.pager.unlockSec);
+    expect(STATE.pager.enabled).toBe(CONFIG.pager.enabled);
+  });
+
+  it("loadGameState clears it too, and the next slot counts from the loaded clock", () => {
+    try { localStorage.clear(); } catch { /* storage unavailable */ }
+    const prev = STATE.animationId;
+    STATE.animationId = 1;
+    resetGame("survival");
+    place("compute");
+    STATE.elapsedGameTime = 500;
+    saveGameState();
+    withOpenPages();
+    loadGameState();
+    STATE.animationId = prev;
+    expect(STATE.elapsedGameTime).toBe(500);
+    expect(STATE.pager.pages).toEqual([]);
+    expect(STATE.pager.stats.crashes).toBe(0);
+    expect(STATE.pager.nextPageAt).toBe(500 + CONFIG.pager.minIntervalSec);
+    expect(STATE.services.every((s) => !s.page)).toBe(true);
+  });
+
+  it("resetPager on a fresh clock parks the first slot at the unlock time", () => {
+    resetWorld({ gameMode: "survival" });
+    STATE.elapsedGameTime = 0;
+    resetPager();
+    expect(STATE.pager.nextPageAt).toBe(CONFIG.pager.unlockSec);
+  });
+});
+
+// ========================================================= the leak battery
+
+describe("the leak battery: 20 rps for 120 s with pages on every phase", () => {
+  it("every request on a leaking, crashed or restarting node ends in finishRequest, failRequest or removeRequest", () => {
+    // The cardinal invariant on the three states the pager adds. The
+    // reference board plus two more Computes behind its ALB: A runs an ASG
+    // fleet, B and C are lone. At 20 rps, on a fixed script:
+    //   A  page at 0: warning, failing (45-65), OOM crash (65-73), leaking
+    //      again; Restart at 80 rolls the fleet one instance at a time.
+    //   B  page at 0, Restart at 50 mid-failing (lone: offline 6 s); a new
+    //      page at 60, Replace at 110 mid-failing.
+    //   C  page at 0, crashes at 65; Restart at 68, mid-crash.
+    // Then traffic stops and the world must drain to nothing, with every
+    // spawned request counted exactly once.
+    vi.useFakeTimers(); // failRequest fades out on a 500 ms timer
+    const board = () => {
+      const nodes = buildReferenceBoard();
+      const b = place("compute");
+      const c = place("compute");
+      for (const x of [b, c]) {
+        connect(nodes.alb, x);
+        connect(x, nodes.cache);
+        connect(x, nodes.db);
+        connect(x, nodes.s3);
+        connect(x, nodes.search);
+      }
+      toggleAutoscaling(nodes.compute);
+      return { ...nodes, a: nodes.compute, b, c };
+    };
+    const { a, b, c } = survivalWorld({ rps: 20, board });
+
+    let spawned = 0;
+    const realSpawn = spawnRequest;
+    const script = {
+      0: () => [a, b, c].forEach((x) => expect(openLeakPage(x)).not.toBeNull()),
+      50: () => expect(restartNode(b)).toBe(true),
+      60: () => expect(openLeakPage(b)).not.toBeNull(),
+      68: () => expect(restartNode(c)).toBe(true),
+      80: () => expect(restartNode(a)).toBe(true),
+      110: () => expect(replaceNode(b)).toBe(true),
+    };
+    const seen = { crashedA: false, crashedC: false, rolledA: false, offlineB: false };
+    for (let i = 0; i < 1200; i++) {
+      const t = Math.round(i * DT * 10) / 10;
+      if (script[t]) script[t]();
+      // The frame, by hand, so the spawn can be counted (sweepFrame spawns
+      // inside itself); same order as tick().
+      STATE.elapsedGameTime += DT;
+      STATE.services.forEach((s) => s.update(DT));
+      STATE.requests.slice().forEach((r) => r.update(DT));
+      STATE.spawnTimer += DT;
+      while (STATE.spawnTimer >= 1 / STATE.currentRPS) {
+        STATE.spawnTimer -= 1 / STATE.currentRPS;
+        realSpawn();
+        spawned++;
+      }
+      STATE.reputation = Math.min(100, STATE.reputation);
+      updatePager(DT);
+      vi.advanceTimersByTime(DT * 1000);
+      if (a.page?.phase === "crashed") seen.crashedA = true;
+      if (c.page?.phase === "crashed") seen.crashedC = true;
+      if (a.page?.rolling) seen.rolledA = true;
+      if (b.page?.phase === "restarting" && b.page.offline) seen.offlineB = true;
+    }
+    expect(seen).toEqual({ crashedA: true, crashedC: true, rolledA: true, offlineB: true });
+    expect(STATE.failuresByReason[FAIL_REASONS.OOM]).toBeGreaterThan(0);
+    expect(STATE.pager.stats.fixed).toBe(4);
+    expect(STATE.resilience.outages).toBeGreaterThanOrEqual(2);
+
+    STATE.currentRPS = 0;
+    for (let i = 0; i < 300; i++) tick();
+    vi.advanceTimersByTime(2000);
+
+    expect(STATE.requests).toHaveLength(0);
+    for (const s of STATE.services) {
+      expect(s.queue, `${s.type} queue`).toHaveLength(0);
+      expect(s.processing, `${s.type} processing`).toHaveLength(0);
+      expect(s.incomingCount, `${s.type} incoming`).toBe(0);
+    }
+    const blocked =
+      STATE.score.maliciousBlocked / CONFIG.survival.SCORE_POINTS.MALICIOUS_BLOCKED_SCORE;
+    expect(spawned).toBeGreaterThan(2000);
+    expect(STATE.requestsProcessed + totalFailures() + blocked).toBe(spawned);
+  }, SHORT_TIMEOUT_MS);
+});
+
+// ============================================================ the go/no-go
+
+// The on-call board: the reference board as a player who kept building would
+// have it by minute ten. Compute at tier 3 on an ASG, Database, Cache and
+// Search at tier 3, auto-repair on. It is the board #74 is about: with the
+// pager off and nobody at the keyboard it survives the 25:00 cap on every
+// gate seed (random events off; see the table).
+function onCallBoard() {
+  const nodes = buildReferenceBoard();
+  for (const key of ["compute", "db", "cache", "search"]) {
+    nodes[key].upgrade();
+    nodes[key].upgrade();
+  }
+  if (!toggleAutoscaling(nodes.compute)) throw new Error("ASG did not turn on");
+  return nodes;
+}
+
+// Random events on or off for one run. Off isolates the pager: with them on,
+// a SERVICE_OUTAGE on the one ALB or Compute ends most runs before minute
+// ten whoever is playing, and the pager's two draws per slot reshuffle which
+// event lands when. Unit 9 of the plan retires three of the four events from
+// survival anyway.
+function withRandomEvents(on, fn) {
+  const cfg = CONFIG.survival.randomEvents;
+  const prev = cfg.enabled;
+  cfg.enabled = on;
+  try {
+    return fn();
+  } finally {
+    cfg.enabled = prev;
+  }
+}
+
+const GO_SEEDS = SEEDS.slice(0, 5);
+const GO_CAP_SEC = SWEEP ? 25 * 60 : 15 * 60;
+const GO_TIMEOUT_MS = SWEEP ? 300_000 : 60_000;
+const MINUTE_TEN = 600;
+
+function playGo({ bot, pager = true, events = false, seed }) {
+  return withRandomEvents(events, () =>
+    runSurvival({ seed, capSec: GO_CAP_SEC, board: onCallBoard, autoRepair: true, pager, bot })
+  );
+}
+
+// Decisions per 10 minutes after minute 10, or null for a run that did not
+// get there.
+function decisionsPer10AfterMinute10(r) {
+  if (r.endSec <= MINUTE_TEN + 1e-6) return null;
+  const after = r.decisions.filter((d) => d.t >= MINUTE_TEN).length;
+  return (after * 600) / (r.endSec - MINUTE_TEN);
+}
+
+function goRow(r) {
+  const end = r.survived ? `cap ${formatGameTime(r.endSec)}` : `over ${formatGameTime(r.endSec)}`;
+  const d10 = decisionsPer10AfterMinute10(r);
+  return (
+    `0x${r.seed.toString(16).padStart(4, "0")}  ${end.padEnd(14)}` +
+    ` minRep ${r.minReputation.toFixed(1).padStart(6)}` +
+    ` decisions ${String(r.decisions.length).padStart(3)}` +
+    ` per10>10:00 ${d10 === null ? "  n/a" : d10.toFixed(1).padStart(5)}` +
+    ` pages ${r.pages.opened}/${r.pages.fixed} fixed, ${r.pages.crashes} crashes`
+  );
+}
+
+function summarize(label, runs) {
+  const med = medianOf(runs.map((r) => r.endSec));
+  const d10s = runs.map(decisionsPer10AfterMinute10).filter((x) => x !== null);
+  console.log(
+    `\n${label}, ${runs.length} seeds, cap ${formatGameTime(GO_CAP_SEC)}\n` +
+      runs.map(goRow).join("\n") +
+      `\n  median end ${formatGameTime(med)}, median minRep ${medianOf(runs.map((r) => r.minReputation)).toFixed(1)},` +
+      ` reached 10:00 ${d10s.length}/${runs.length},` +
+      ` median decisions per 10 min after 10:00 ${d10s.length ? medianOf(d10s).toFixed(1) : "n/a"}`
+  );
+  return { med, d10s };
+}
+
+const go = {};
+beforeAll(() => {
+  go.idle = GO_SEEDS.map((seed) => playGo({ bot: IdleBot, seed }));
+  go.pager = GO_SEEDS.map((seed) => playGo({ bot: PagerBot, seed }));
+}, GO_TIMEOUT_MS);
+
+describe("GO/NO-GO: IdleBot vs PagerBot on the survival harness", () => {
+  it("PagerBot answers every page inside its 10 s window; IdleBot never acts", () => {
+    expect(PAGER_BOT_REACT_SEC).toBeLessThanOrEqual(10);
+    for (const r of go.idle) {
+      expect(r.decisions).toEqual([]);
+      expect(r.pages.fixed).toBe(0);
+      expect(r.pages.opened).toBeGreaterThan(0);
+    }
+    for (const r of go.pager) {
+      expect(r.decisions.length).toBeGreaterThan(0);
+      expect(r.decisions.every((d) => d.kind === "restart" || d.kind === "replace")).toBe(true);
+      // Every page it saw open long enough to answer, it answered; none ever
+      // reached its crash.
+      expect(r.pages.crashes).toBe(0);
+      expect(r.pages.fixed).toBeGreaterThanOrEqual(r.pages.opened - 1);
+    }
+  }, SHORT_TIMEOUT_MS);
+
+  it("the gap: PagerBot survives materially longer, and decisions per 10 minutes move off 0", () => {
+    const idle = summarize("IdleBot, pager on, random events off", go.idle);
+    const pager = summarize("PagerBot, pager on, random events off", go.pager);
+    // The measured verdict (see the table at the top), held as a floor so a
+    // later change that erases it goes red instead of passing quietly.
+    expect(pager.med).toBeGreaterThan(idle.med + 300);
+    expect(idle.d10s).toEqual([]); // no idle run reaches minute ten
+    expect(pager.d10s.length).toBeGreaterThanOrEqual(3);
+    expect(medianOf(pager.d10s)).toBeGreaterThan(0);
+  }, SHORT_TIMEOUT_MS);
+
+  it("is deterministic: a replayed seed gives the same run", () => {
+    const again = playGo({ bot: PagerBot, seed: GO_SEEDS[0] });
+    expect(again).toEqual(go.pager[0]);
+  }, GO_TIMEOUT_MS);
+
+  it.runIf(SWEEP)("SS_SWEEP: the control (pager off) and the game as shipped (random events on)", () => {
+    summarize("no pager (control), random events off", GO_SEEDS.map((seed) => playGo({ bot: IdleBot, pager: false, seed })));
+    summarize("no pager (control), random events ON", GO_SEEDS.map((seed) => playGo({ bot: IdleBot, pager: false, events: true, seed })));
+    summarize("IdleBot, pager on, random events ON", GO_SEEDS.map((seed) => playGo({ bot: IdleBot, events: true, seed })));
+    summarize("PagerBot, pager on, random events ON", GO_SEEDS.map((seed) => playGo({ bot: PagerBot, events: true, seed })));
+  }, GO_TIMEOUT_MS);
+});
