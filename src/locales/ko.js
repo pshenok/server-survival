@@ -1033,4 +1033,11 @@ export const KO_TRANSLATIONS = {
     "oncall_repair_no_money": "돈이 부족합니다: 지금 수리 비용 ${cost}.",
     "oncall_late_title": "고객이 먼저 발견했습니다",
     "oncall_late_body": "{s}초 늦게 감지됨. Monitoring이 있으면 경고 단계에서 호출합니다.",
+    "oncall_runbook_buy": "런북: 자동 재시작 · ${cost}",
+    "oncall_runbook_hint": "메모리 누수가 있는 노드는 용량이 {pct}%가 되면 스스로 재시작합니다.",
+    "oncall_runbook_no_lb": "로드 밸런서가 필요합니다. 헬스 체크는 로드 밸런서의 일입니다.",
+    "oncall_runbook_no_money": "돈이 부족합니다: 런북 비용 ${cost}.",
+    "oncall_runbook_on": "런북: 자동 재시작 · 켜짐",
+    "oncall_runbook_name": "런북: 자동 재시작",
+    "oncall_fixed_runbook": "런북이 {s}초 만에 해결.",
 };

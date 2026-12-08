@@ -1033,4 +1033,11 @@ export const DE_TRANSLATIONS = {
     "oncall_repair_no_money": "Nicht genug Geld: Jetzt reparieren kostet ${cost}.",
     "oncall_late_title": "Kunden haben es zuerst bemerkt",
     "oncall_late_body": "{s}s zu spät erkannt. Monitoring alarmiert dich schon bei der Warnung.",
+    "oncall_runbook_buy": "Runbook: Auto-Neustart · ${cost}",
+    "oncall_runbook_hint": "Ein Knoten mit Speicherleck startet sich bei {pct}% Kapazität selbst neu.",
+    "oncall_runbook_no_lb": "Braucht einen Load Balancer. Health Checks sind seine Aufgabe.",
+    "oncall_runbook_no_money": "Nicht genug Geld: Das Runbook kostet ${cost}.",
+    "oncall_runbook_on": "Runbook: Auto-Neustart · aktiv",
+    "oncall_runbook_name": "Runbook: Auto-Neustart",
+    "oncall_fixed_runbook": "Vom Runbook behoben in {s}s.",
 };

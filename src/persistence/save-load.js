@@ -281,7 +281,9 @@ function loadGameState(saveData = null) {
         // The On Call pager likewise: a save holds no live page yet, so a
         // loaded run starts with none open, its next slot counted from the
         // restored clock (elapsedGameTime is set above), not the old run's.
-        resetPager();
+        // The Auto-restart runbook is the run's, though: a loaded On Call run
+        // keeps it (bought, or on offer) from the save's own pager.
+        resetPager(saveData.pager);
 
         window.campaign?.exit();
         STATE.campaign.level = null;

@@ -43,6 +43,16 @@
 // or removing Monitoring mid-page rewrites the stack on the next one, paused
 // too: placed, a silent leak's card arrives and a late card turns into B6's.
 //
+// THE RUNBOOK (phase B unit 11). Once the first leak page has reached the
+// player (the pager's runbookOffered()), the foot of the stack carries one
+// small control, "Runbook: Auto-restart · $200", whether or not a page is
+// open, so it can be bought between pages too. It is disabled with its
+// reason under it without a Load Balancer on the board ("Health checks are
+// the load balancer's job.") and without the money; available, the line
+// under it says what it does. Bought, it folds to a one-line "· on" note.
+// A leak the runbook restarted leaves with "Fixed by the runbook in {s}s".
+// It never pans the camera: it is the board's, not one node's.
+//
 // CHIPS. On a phone-sized screen (under 768 px wide, or 500 px tall or less,
 // the phone HUD's own rule in style.css) the stack moves to the bottom right,
 // above the toolbar, and each card collapses to a one-line chip. A tap
@@ -77,6 +87,7 @@ import { i18n } from "../i18n.js";
 import { NODE_LABEL_KEYS } from "./node-labels.js";
 import { isPanning, panCameraToward } from "../input/handlers.js";
 import {
+    buyRunbook,
     canRepairNow,
     pageNotice,
     repairNow,
@@ -87,6 +98,9 @@ import {
     restartNode,
     restartRolls,
     restartSurges,
+    runbookBlocker,
+    runbookCost,
+    runbookOffered,
 } from "../sim/pager.js";
 
 const MAX_CARDS = 3;
@@ -125,6 +139,9 @@ const ICONS = {
     repairNow: "M13 10V3L4 14h7v7l9-11h-7z",
     repairSlow: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z",
     chevron: "M19 9l-7 7-7-7",
+    // An open book: the runbook.
+    runbook:
+        "M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253",
 };
 
 // Each page kind's card: its head icon and its two buttons, in order. A
@@ -156,6 +173,7 @@ function kindUi(page) {
 const cards = new Map();
 const rings = new Map();
 let moreEl = null;
+let runbookRec = null; // the runbook control, once it is on offer
 let pan = null; // { serviceId, t }
 let pulseT = 0;
 
@@ -328,6 +346,38 @@ function downCardModel(page, service) {
     };
 }
 
+/**
+ * What the runbook control says, in the current locale, or null while it is
+ * not on offer (no On Call run, or no leak has reached the player yet):
+ * { owned, label, disabled, note, blocked }. Not bought: `label` is the
+ * button's ("Runbook: Auto-restart · $200"), `disabled` with the reason in
+ * `note` (`blocked` true) without a Load Balancer or the money, else `note`
+ * says what it does. Bought: `label` is the one-line "· on" note, and
+ * `note` what it does (the line's tooltip). Exported for tests; the control
+ * writes exactly these strings.
+ */
+function runbookModel() {
+    if (!isLive() || !runbookOffered()) return null;
+    const cost = runbookCost();
+    const hint = i18n.t("oncall_runbook_hint", {
+        pct: Math.round((CONFIG.pager.runbook?.triggerFactor ?? 0.5) * 100),
+    });
+    const why = runbookBlocker();
+    if (why === "owned") {
+        return { owned: true, label: i18n.t("oncall_runbook_on"), disabled: true, note: hint, blocked: false };
+    }
+    let note = hint;
+    if (why === "no-lb") note = i18n.t("oncall_runbook_no_lb");
+    else if (why === "no-money") note = i18n.t("oncall_runbook_no_money", { cost });
+    return {
+        owned: false,
+        label: i18n.t("oncall_runbook_buy", { cost }),
+        disabled: why !== null,
+        note,
+        blocked: why !== null,
+    };
+}
+
 // The title a page's card keeps once it is fixed: a leak the customers found
 // first keeps its late title (`late`, from the card's last open frame).
 function pageTitle(page, service, late) {
@@ -465,9 +515,56 @@ function writeDoneCard(rec, compact) {
     setText(rec.title, pageTitle(page, service, rec.wasLate));
     setText(rec.type, page.kind === "down" ? "" : shortName(service));
     rec.late.hidden = true;
-    setText(rec.body, i18n.t("oncall_fixed", { s: fixSec }));
+    const fixedKey = page.closed === "runbook" ? "oncall_fixed_runbook" : "oncall_fixed";
+    setText(rec.body, i18n.t(fixedKey, { s: fixSec }));
     for (const b of rec.buttons) b.el.disabled = true;
     rec.reason.hidden = true;
+}
+
+// ----------------------------------------------------------------- runbook
+
+function createRunbook() {
+    const root = el("div", "oc-runbook");
+    const btn = el("button", "oc-btn oc-runbook-buy");
+    btn.type = "button";
+    const label = el("span");
+    btn.append(icon("runbook", "oc-btn-icon"), label);
+    btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        buyRunbook();
+        syncOnCallUI(0);
+    });
+    const note = el("p", "oc-runbook-note");
+    const on = el("p", "oc-runbook-on");
+    const onLabel = el("span");
+    on.append(icon("runbook", "oc-icon"), onLabel);
+    root.append(btn, note, on);
+    runbookRec = { root, btn, label, note, on, onLabel };
+    return runbookRec;
+}
+
+function removeRunbook() {
+    runbookRec?.root.remove();
+    runbookRec = null;
+}
+
+// The control's text and state from runbookModel(). Bought, the button and
+// its note fold away (a class, so the CSS hides them: .oc-btn sets its own
+// display, which a [hidden] attribute would lose to) and the "· on" line
+// shows instead, its tooltip saying what the runbook does.
+function writeRunbook(rec, m) {
+    setClasses(rec.root, ["oc-runbook", m.owned && "oc-owned"]);
+    if (m.owned) {
+        setText(rec.onLabel, m.label);
+        setAttr(rec.on, "title", m.note);
+        rec.btn.disabled = true;
+        return;
+    }
+    setText(rec.label, m.label);
+    rec.btn.disabled = m.disabled;
+    setAttr(rec.btn, "title", m.note);
+    setText(rec.note, m.note);
+    setClasses(rec.note, ["oc-runbook-note", m.blocked && "oc-blocked"]);
 }
 
 // ------------------------------------------------------------------- rings
@@ -556,7 +653,7 @@ function stepPan(dt) {
  */
 function syncOnCallUI(dt = 1) {
     if (!isLive()) {
-        if (cards.size || rings.size || moreEl || pan) clearOnCallUI();
+        if (cards.size || rings.size || moreEl || runbookRec || pan) clearOnCallUI();
         return;
     }
     const stack = document.getElementById("oncall-stack");
@@ -621,10 +718,16 @@ function syncOnCallUI(dt = 1) {
         moreEl = null;
     }
 
+    // The runbook control, at the foot of the stack once it is on offer.
+    const rb = runbookModel();
+    if (rb) writeRunbook(runbookRec || createRunbook(), rb);
+    else if (runbookRec) removeRunbook();
+
     if (stack) {
         // Put the elements in order, moving only what is out of place.
         const wantOrder = shown.map((r) => r.root);
         if (moreEl) wantOrder.push(moreEl);
+        if (runbookRec) wantOrder.push(runbookRec.root);
         wantOrder.forEach((node, i) => {
             if (stack.children[i] !== node) stack.insertBefore(node, stack.children[i] || null);
         });
@@ -644,6 +747,7 @@ function clearOnCallUI() {
     for (const rec of [...rings.values()]) disposeRing(rec);
     moreEl?.remove();
     moreEl = null;
+    removeRunbook();
     pan = null;
     const stack = document.getElementById("oncall-stack");
     if (stack) {
@@ -667,6 +771,11 @@ function getPageRings() {
     return [...rings.values()];
 }
 
+/** The runbook control's record ({ root, btn, label, note, on, onLabel }), or null. */
+function getRunbookControl() {
+    return runbookRec;
+}
+
 // i18n.setLocale dispatches this synchronously; i18n.js stays a leaf module.
 window.addEventListener("localeChanged", () => syncOnCallUI(0));
 
@@ -677,7 +786,9 @@ export {
     disposePageRing,
     getOnCallCards,
     getPageRings,
+    getRunbookControl,
     isCompactViewport,
     pageCardModel,
+    runbookModel,
     syncOnCallUI,
 };

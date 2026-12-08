@@ -1068,4 +1068,11 @@ export const HI_TRANSLATIONS = {
     "oncall_repair_no_money": "पैसे कम हैं: अभी रिपेयर में ${cost} लगेंगे।",
     "oncall_late_title": "ग्राहकों ने पहले पकड़ा",
     "oncall_late_body": "{s}s देर से पता चला। Monitoring आपको चेतावनी पर ही पेज करता है।",
+    "oncall_runbook_buy": "रनबुक: ऑटो-रीस्टार्ट · ${cost}",
+    "oncall_runbook_hint": "मेमोरी लीक वाला नोड {pct}% क्षमता पर खुद रीस्टार्ट हो जाता है।",
+    "oncall_runbook_no_lb": "Load Balancer चाहिए। हेल्थ चेक Load Balancer का काम है।",
+    "oncall_runbook_no_money": "पैसे कम हैं: रनबुक की कीमत ${cost} है।",
+    "oncall_runbook_on": "रनबुक: ऑटो-रीस्टार्ट · चालू",
+    "oncall_runbook_name": "रनबुक: ऑटो-रीस्टार्ट",
+    "oncall_fixed_runbook": "रनबुक ने {s}s में ठीक किया।",
 };

@@ -1033,4 +1033,11 @@ export const RU_TRANSLATIONS = {
     "oncall_repair_no_money": "Не хватает денег: срочный ремонт стоит ${cost}.",
     "oncall_late_title": "Клиенты заметили первыми",
     "oncall_late_body": "Обнаружено на {s} с позже. Monitoring вызывает вас ещё на предупреждении.",
+    "oncall_runbook_buy": "Ранбук: автоперезапуск · ${cost}",
+    "oncall_runbook_hint": "Узел с утечкой памяти сам перезапускается на {pct}% мощности.",
+    "oncall_runbook_no_lb": "Нужен Load Balancer: проверки здоровья делает он.",
+    "oncall_runbook_no_money": "Не хватает денег: ранбук стоит ${cost}.",
+    "oncall_runbook_on": "Ранбук: автоперезапуск · включён",
+    "oncall_runbook_name": "Ранбук: автоперезапуск",
+    "oncall_fixed_runbook": "Исправлено ранбуком за {s} с.",
 };

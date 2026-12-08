@@ -58,9 +58,11 @@
 // players (CONFIG.pager.enabled; only the ?oncall=1 preview switch turns it
 // on in a browser tab), so a run follows the game unless it says otherwise: `pager: true` turns it on for that run only (after the
 // reset, through STATE.pager.enabled), `pager: false` forces it off, and
-// leaving it out keeps whatever the game's reset chose. Two players ship
-// here: IdleBot, who never touches the board, and PagerBot, who answers
-// every page, the memory leak and (phase B unit 8) Node down.
+// leaving it out keeps whatever the game's reset chose. The players that
+// ship here: IdleBot, who never touches the board, PagerBot, who answers
+// every page, the memory leak and (phase B unit 8) Node down, and (phase B
+// unit 11) RunbookPagerBot and RunbookTrustingBot, PagerBot until they buy
+// the Auto-restart runbook, which then answers leaks for them.
 
 import { STATE, CONFIG, resetWorld } from "./sim-world.mjs";
 import {
@@ -81,10 +83,13 @@ import {
 import { getAutoRepairUpkeep, processAutoRepair } from "../../src/core/economy.js";
 import { metricsTick } from "../../src/core/metrics.js";
 import {
+  buyRunbook,
   repairNow,
   repairSlowly,
   replaceNode,
   restartNode,
+  restartRolls,
+  runbookBlocker,
   updatePager,
 } from "../../src/sim/pager.js";
 import { isRoutable } from "../../src/sim/circuit-breaker.js";
@@ -143,11 +148,48 @@ export function hasRedundantSibling(service, state = STATE) {
 // slowly anyway when that is not affordable. One decision per fix, recorded
 // through ctx.decide.
 export function PagerBot(state, ctx) {
+  answerPages(state, ctx);
+}
+
+// The players who buy the Auto-restart runbook (phase B unit 11). Until they
+// own it they are PagerBot. They buy it at the first second they can
+// (runbookBlocker() is null: an On Call run, a Load Balancer on the board,
+// the money) once a leak page has opened, which is when the stack offers it
+// to a player with Monitoring; PagerBot hears every page when it opens, so
+// that is their offer too. The purchase is one decision, "runbook". After it
+// they answer Node down as PagerBot does, and differ on the leaks:
+//   RunbookPagerBot leaves a leak to the runbook where the runbook's restart
+//     rolls (restartRolls: an ASG fleet of 2+ ready instances, no downtime),
+//     and still answers a leak on a lone node itself (Replace), because there
+//     the runbook's restart is 6 s offline. The player the measurement in
+//     tests/sim/pager.test.mjs (B11) is about.
+//   RunbookTrustingBot leaves every leak to the runbook, lone nodes too.
+export function RunbookPagerBot(state, ctx) {
+  buyRunbookOnce(state, ctx);
+  answerPages(state, ctx, (page, service) => !(state.pager?.runbook && restartRolls(service)));
+}
+
+export function RunbookTrustingBot(state, ctx) {
+  buyRunbookOnce(state, ctx);
+  answerPages(state, ctx, () => !state.pager?.runbook);
+}
+
+function buyRunbookOnce(state, ctx) {
+  const pager = state.pager;
+  if (!pager || pager.runbook) return;
+  if (pager.pages.some((p) => p.kind === "leak")) ctx.leakSeen = true;
+  if (ctx.leakSeen && runbookBlocker() === null && buyRunbook()) ctx.decide("runbook");
+}
+
+// PagerBot's answers to the open pages. `answerLeak(page, service)`, when
+// given, says whether to answer a leak page (else it is left alone).
+function answerPages(state, ctx, answerLeak = null) {
   for (const page of [...(state.pager?.pages || [])]) {
     if (page.phase === "restarting" || page.phase === "repairing") continue;
     if (state.elapsedGameTime - page.openedAt < PAGER_BOT_REACT_SEC - 1e-6) continue;
     const service = state.services.find((s) => s.id === page.serviceId);
     if (!service) continue;
+    if (page.kind === "leak" && answerLeak && !answerLeak(page, service)) continue;
     if (page.kind === "down") {
       const spare = hasRedundantSibling(service, state);
       if (!spare && repairNow(service)) ctx.decide("repair-now");
