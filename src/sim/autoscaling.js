@@ -29,6 +29,22 @@
 // Survival scales on a different signal with different rules (#74 knee step
 // 5): see scalingRules(). Campaign and sandbox keep the rules above exactly.
 //
+// The On Call pager's SURGE instance (src/sim/pager.js, phase B unit 7): a
+// rolling Restart on a fleet boots one extra instance first, rolls the fleet
+// while it stands in for the instance that is out, then retires it (maxSurge
+// 1). It is not the scaler's: it lives on the node's page (page.surge, with
+// page.surgeLeft its warmup), never in `instances`, so totalLoad's
+// denominator never sees it, and neither does the scaler: its scale-in floor
+// and its maxInstances cap count only its own instances (ready + warming).
+// It needs headroom under the cap to BOOT (pager.js restartSurges(): at the
+// cap a restart rolls without one), but once it is up the scaler still
+// scales out to the cap if the load asks for it, as an autoscaler does
+// during a real rolling update; for those seconds the fleet holds one
+// instance more than maxInstances. Everything that counts what EXISTS
+// counts it: upkeep, the satellites and the fleet badge (instanceCount,
+// warmingCount). A node with no page, which is every node outside an On
+// Call run, has none, so these lines are unchanged there.
+//
 // State lives on the Service instance (initAutoscaling seeds it for every
 // service, so capacity/upkeep math is uniform):
 //   asgEnabled  bool     — ASG mode on (Compute only)
@@ -205,14 +221,32 @@ function initAutoscaling(service) {
     service.satellites = [];
 }
 
-// Ready + warming. Capacity counts only `instances`; upkeep counts this —
-// real clouds bill an instance from boot, not from readiness.
-function instanceCount(service) {
+// The pager's surge instance (see the header): 1 while a rolling restart
+// has one, warming or ready, else 0. Plain data on the page, read here
+// without importing the pager.
+function surgeCount(service) {
+    return service.page?.surge ? 1 : 0;
+}
+
+function surgeWarming(service) {
+    return service.page?.surge && service.page.surgeLeft > 0 ? 1 : 0;
+}
+
+// What the scaler itself runs: ready + its own boots, never the surge. Its
+// cap and its floor are on this.
+function scalerCount(service) {
     return (service.instances || 1) + (service.warming ? service.warming.length : 0);
 }
 
+// Ready + warming + a restart's surge instance. Capacity counts only
+// `instances`; upkeep counts this — real clouds bill an instance from boot,
+// not from readiness.
+function instanceCount(service) {
+    return scalerCount(service) + surgeCount(service);
+}
+
 function warmingCount(service) {
-    return service.warming ? service.warming.length : 0;
+    return (service.warming ? service.warming.length : 0) + surgeWarming(service);
 }
 
 // Toggle from the UI. Turning ASG OFF collapses the fleet back to a single
@@ -292,7 +326,10 @@ function updateAutoscaling(service, dt) {
     }
 
     if (service.asgCooldown <= 0) {
-        const total = instanceCount(service);
+        // The scaler's own instances only (see the header): a restart's
+        // surge instance never blocks a scale-out, and scale-in can never
+        // retire it or count it toward minInstances.
+        const total = scalerCount(service);
         if (service.asgAbove >= rules.scaleOutSustainSec && total < cfg.maxInstances) {
             service.warming.push({ remaining: warmupFor(service) });
             service.asgAbove = 0;
@@ -348,9 +385,12 @@ function disposeSatellite(service, mesh) {
     mesh.material.dispose();
 }
 
-// Rebuild the ring to match (instances + warming - 1). Slots are fixed by
-// maxInstances so existing boxes never shuffle when the fleet changes size;
-// warming instances take the last slots and render semi-transparent.
+// Rebuild the ring to match (instances + warming + surge - 1). Slots are
+// fixed by maxInstances so existing boxes never shuffle when the fleet
+// changes size (the one exception: a restart's surge instance on a fleet the
+// scaler has also taken to the cap, when the ring spreads out by one slot for
+// those seconds); warming instances (a warming surge included) take the last
+// slots and render semi-transparent, a ready surge renders solid.
 function refreshSatellites(service) {
     if (!service.mesh) return;
     if (!service.satellites) service.satellites = [];
@@ -363,8 +403,11 @@ function refreshSatellites(service) {
         service.satellites.push(makeSatellite(service));
     }
 
-    const slots = Math.max(1, (CONFIG.autoscaling.maxInstances || 5) - 1);
-    const readyExtra = Math.max(0, (service.instances || 1) - 1);
+    const slots = Math.max(1, (CONFIG.autoscaling.maxInstances || 5) - 1, want);
+    const readyExtra = Math.max(
+        0,
+        (service.instances || 1) - 1 + surgeCount(service) - surgeWarming(service)
+    );
     for (let i = 0; i < service.satellites.length; i++) {
         const angle = (i / slots) * Math.PI * 2;
         const sat = service.satellites[i];
@@ -401,4 +444,5 @@ export {
     upkeepInstanceFactor,
     upstreamQueuePressure,
     warmingCount,
+    warmupFor,
 };

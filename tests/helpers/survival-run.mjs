@@ -104,9 +104,10 @@ export const IdleBot = () => {};
 export const PAGER_BOT_REACT_SEC = 5;
 
 // The player who answers every page, the plan's way: Restart when the paged
-// node is an ASG fleet of 2+ ready instances (a rolling restart is free and
-// keeps the node routable, though the instances left must carry the load:
-// see the go/no-go notes in tests/sim/pager.test.mjs), otherwise Replace (no
+// node is an ASG fleet of 2+ ready instances (a rolling restart is free,
+// keeps the node routable and, with its surge instance, its capacity; at the
+// ASG's cap it has no surge and the instances left must carry the load: see
+// the go/no-go notes in tests/sim/pager.test.mjs), otherwise Replace (no
 // downtime, the build price), and Restart anyway when Replace is not
 // affordable. One decision per fix, recorded through ctx.decide.
 export function PagerBot(state, ctx) {
