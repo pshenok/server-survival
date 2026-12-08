@@ -77,6 +77,13 @@
 // button is never replaced between a press and its click. A locale switch
 // re-renders at once through the localeChanged event. No element here
 // carries data-i18n: applyTranslations() would rewrite it with a stale key.
+//
+// A LOADED SAVE (phase B unit 12): the pager puts an On Call save's open
+// pages back (sim/pager.js restorePager), and the next frame draws their
+// cards and rings like any others. The restored pages are new objects under
+// their saved ids, so a card the replaced run had under the same id is
+// dropped first, and a ring follows its node object (a restored node is a
+// new one under its old id).
 
 import { CONFIG } from "../config.js";
 import { STATE } from "../state.js";
@@ -664,6 +671,16 @@ function syncOnCallUI(dt = 1) {
     // decides). A silent one has no card, no ring and no place in "+N more".
     const open = STATE.pager.pages.filter((p) => serviceById(p.serviceId) && pageNotice(p));
     const openIds = new Set(open.map((p) => p.id));
+
+    // A loaded save brings its pages back as new objects under their old ids
+    // (phase B unit 12): a card built for another page with one of those ids
+    // (the run the load replaced, open or showing its result) goes at once,
+    // so the restored page gets a card of its own, never a stale one.
+    const pageById = new Map(STATE.pager.pages.map((p) => [p.id, p]));
+    for (const rec of [...cards.values()]) {
+        const current = pageById.get(rec.page.id);
+        if (current && current !== rec.page) removeCard(rec);
+    }
 
     // Pages that left STATE.pager.pages: fixed ones show their result line
     // for a moment; a dropped one (its node demolished) goes at once, and so

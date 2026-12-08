@@ -6,7 +6,7 @@
 import { STATE } from "../state.js";
 import { resetMetrics } from "../core/metrics.js";
 import { resetResilience } from "../sim/circuit-breaker.js";
-import { resetPager } from "../sim/pager.js";
+import { pagerSaveData, resetPager, restorePager } from "../sim/pager.js";
 import { i18n } from "../i18n.js";
 import { renderModeTitle } from "../ui/mode-title.js";
 import { applyToolbarGating } from "../ui/toolbar.js";
@@ -75,6 +75,11 @@ function saveGameState(saveAs = "browser") {
             })),
             requests: [],
             internetConnections: [...STATE.internetNode.connections],
+            // The On Call pager (B12): its schedule, stats, runbook and, in an
+            // On Call run, the open pages with their phase and progress, as
+            // fresh copies (sim/pager.js SAVE AND LOAD). A Classic run's has
+            // no pages.
+            pager: pagerSaveData(),
         };
 
         if(saveAs === "file")
@@ -278,11 +283,12 @@ function loadGameState(saveData = null) {
         // carried over from a run the player walked away from.
         resetMetrics();
         resetResilience();
-        // The On Call pager likewise: a save holds no live page yet, so a
-        // loaded run starts with none open, its next slot counted from the
-        // restored clock (elapsedGameTime is set above), not the old run's.
-        // The Auto-restart runbook is the run's, though: a loaded On Call run
-        // keeps it (bought, or on offer) from the save's own pager.
+        // The On Call pager likewise starts clean here, its next slot counted
+        // from the restored clock (elapsedGameTime is set above), not the old
+        // run's, and decides whether this run pages at all. A loaded On Call
+        // run keeps its Auto-restart runbook (bought, or on offer) from the
+        // save's own pager; its open pages and schedule come back below, once
+        // the board they sit on is restored (restorePager).
         resetPager(saveData.pager);
 
         window.campaign?.exit();
@@ -378,6 +384,10 @@ function loadGameState(saveData = null) {
             saveData.connections,
             saveData.internetConnections || []
         );
+        // An On Call save's open pages, on the nodes just restored, where
+        // they were (B12). Old saves, Classic runs' saves and a tab where the
+        // pager is off keep resetPager's clean pager.
+        restorePager(saveData.pager);
 
         updateScoreUI();
         document.getElementById("money-display").innerText = `$${Math.floor(

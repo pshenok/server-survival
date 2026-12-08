@@ -1,0 +1,502 @@
+{
+  "timestamp": 1796738665277,
+  "version": "2.0",
+  "money": 1105,
+  "reputation": 100,
+  "requestsProcessed": 0,
+  "lateCompletions": 0,
+  "failuresByReason": {},
+  "score": {
+    "total": 0,
+    "storage": 0,
+    "database": 0,
+    "maliciousBlocked": 0,
+    "penalties": 0
+  },
+  "failuresDismissedAt": 0,
+  "failures": {
+    "STATIC": 0,
+    "READ": 0,
+    "WRITE": 0,
+    "UPLOAD": 0,
+    "SEARCH": 0,
+    "MALICIOUS": 0,
+    "INFERENCE": 0
+  },
+  "activeTool": "select",
+  "selectedNodeId": null,
+  "selection": {},
+  "services": [
+    {
+      "id": "svc_36zqy3qpb",
+      "type": "alb",
+      "position": [
+        -8,
+        0,
+        -4
+      ],
+      "connections": [
+        "svc_vo4k54kuz",
+        "svc_1lmmebq8w"
+      ],
+      "tier": 1,
+      "cacheHitRate": null,
+      "asgEnabled": false,
+      "instances": 1
+    },
+    {
+      "id": "svc_vo4k54kuz",
+      "type": "compute",
+      "position": [
+        4,
+        0,
+        -8
+      ],
+      "connections": [
+        "svc_r7ej2jibu"
+      ],
+      "tier": 1,
+      "cacheHitRate": null,
+      "asgEnabled": false,
+      "instances": 1
+    },
+    {
+      "id": "svc_1lmmebq8w",
+      "type": "compute",
+      "position": [
+        4,
+        0,
+        0
+      ],
+      "connections": [
+        "svc_r7ej2jibu"
+      ],
+      "tier": 1,
+      "cacheHitRate": null,
+      "asgEnabled": false,
+      "instances": 1
+    },
+    {
+      "id": "svc_r7ej2jibu",
+      "type": "db",
+      "position": [
+        16,
+        0,
+        -4
+      ],
+      "connections": [],
+      "tier": 1,
+      "cacheHitRate": null,
+      "asgEnabled": false,
+      "instances": 1
+    },
+    {
+      "id": "svc_63dnbyn18",
+      "type": "monitor",
+      "position": [
+        -24,
+        0,
+        -20
+      ],
+      "connections": [],
+      "tier": 1,
+      "cacheHitRate": null,
+      "asgEnabled": false,
+      "instances": 1
+    }
+  ],
+  "requests": [],
+  "connections": [
+    {
+      "from": "internet",
+      "to": "svc_36zqy3qpb"
+    },
+    {
+      "from": "svc_36zqy3qpb",
+      "to": "svc_vo4k54kuz"
+    },
+    {
+      "from": "svc_36zqy3qpb",
+      "to": "svc_1lmmebq8w"
+    },
+    {
+      "from": "svc_vo4k54kuz",
+      "to": "svc_r7ej2jibu"
+    },
+    {
+      "from": "svc_1lmmebq8w",
+      "to": "svc_r7ej2jibu"
+    }
+  ],
+  "lastTime": 873.4,
+  "spawnTimer": 0,
+  "currentRPS": 0.5,
+  "timeScale": 0,
+  "isRunning": true,
+  "animationId": 2,
+  "internetNode": {
+    "id": "internet",
+    "type": "internet",
+    "position": {
+      "x": -40,
+      "y": 0,
+      "z": 0
+    },
+    "connections": [
+      "svc_36zqy3qpb"
+    ],
+    "mesh": {
+      "metadata": {
+        "version": 4.5,
+        "type": "Object",
+        "generator": "Object3D.toJSON"
+      },
+      "geometries": [
+        {
+          "uuid": "A2B69F9D-2C78-4453-BE8A-894B158E9A52",
+          "type": "BoxGeometry",
+          "width": 6,
+          "height": 1,
+          "depth": 10,
+          "widthSegments": 1,
+          "heightSegments": 1,
+          "depthSegments": 1
+        }
+      ],
+      "materials": [
+        {
+          "uuid": "8FC69C84-EF4E-423E-BA49-CFF385BB321D",
+          "type": "MeshStandardMaterial",
+          "color": 1118481,
+          "roughness": 0.2,
+          "metalness": 0,
+          "emissive": 65535,
+          "emissiveIntensity": 0.7,
+          "envMapIntensity": 1,
+          "refractionRatio": 0.98,
+          "depthFunc": 3,
+          "depthTest": true,
+          "depthWrite": true,
+          "colorWrite": true,
+          "stencilWrite": false,
+          "stencilWriteMask": 255,
+          "stencilFunc": 519,
+          "stencilRef": 0,
+          "stencilFuncMask": 255,
+          "stencilFail": 7680,
+          "stencilZFail": 7680,
+          "stencilZPass": 7680
+        }
+      ],
+      "object": {
+        "uuid": "2184082B-2D32-43D8-B331-B39E3C593AAE",
+        "type": "Mesh",
+        "castShadow": true,
+        "receiveShadow": true,
+        "layers": 1,
+        "matrix": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          -40,
+          0,
+          0,
+          1
+        ],
+        "geometry": "A2B69F9D-2C78-4453-BE8A-894B158E9A52",
+        "material": "8FC69C84-EF4E-423E-BA49-CFF385BB321D"
+      }
+    },
+    "ring": {
+      "metadata": {
+        "version": 4.5,
+        "type": "Object",
+        "generator": "Object3D.toJSON"
+      },
+      "geometries": [
+        {
+          "uuid": "6EC0C9F3-1948-40A6-B5EE-863A6C877A89",
+          "type": "RingGeometry",
+          "innerRadius": 7,
+          "outerRadius": 7.2,
+          "thetaSegments": 32,
+          "phiSegments": 1,
+          "thetaStart": 0,
+          "thetaLength": 6.283185307179586
+        }
+      ],
+      "materials": [
+        {
+          "uuid": "17DACC95-9EBC-40B6-8C41-431D2D2A2718",
+          "type": "MeshStandardMaterial",
+          "color": 65535,
+          "roughness": 1,
+          "metalness": 0,
+          "emissive": 0,
+          "envMapIntensity": 1,
+          "refractionRatio": 0.98,
+          "side": 2,
+          "opacity": 0.2,
+          "transparent": true,
+          "depthFunc": 3,
+          "depthTest": true,
+          "depthWrite": true,
+          "colorWrite": true,
+          "stencilWrite": false,
+          "stencilWriteMask": 255,
+          "stencilFunc": 519,
+          "stencilRef": 0,
+          "stencilFuncMask": 255,
+          "stencilFail": 7680,
+          "stencilZFail": 7680,
+          "stencilZPass": 7680
+        }
+      ],
+      "object": {
+        "uuid": "C0147844-1ABC-4344-9056-7360EDFE2C11",
+        "type": "Mesh",
+        "layers": 1,
+        "matrix": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          2.220446049250313e-16,
+          -1,
+          0,
+          0,
+          1,
+          2.220446049250313e-16,
+          0,
+          -40,
+          0.1,
+          0,
+          1
+        ],
+        "geometry": "6EC0C9F3-1948-40A6-B5EE-863A6C877A89",
+        "material": "17DACC95-9EBC-40B6-8C41-431D2D2A2718"
+      }
+    }
+  },
+  "sound": {
+    "ctx": {},
+    "musicMuted": true,
+    "sfxMuted": true,
+    "masterGain": {},
+    "gameBgm": {},
+    "menuBgm": {},
+    "currentBgm": {},
+    "sfxHover": {},
+    "sfxClick": {}
+  },
+  "gameMode": "survival",
+  "sandboxBudget": 2000,
+  "upkeepEnabled": true,
+  "trafficDistribution": {
+    "STATIC": 0.3,
+    "READ": 0.2,
+    "WRITE": 0.15,
+    "UPLOAD": 0.05,
+    "SEARCH": 0.1,
+    "MALICIOUS": 0.2,
+    "INFERENCE": 0
+  },
+  "burstCount": 10,
+  "gameStarted": true,
+  "previousTimeScale": 1,
+  "gameStartTime": 850.2000000476837,
+  "elapsedGameTime": 250,
+  "maliciousSpikeTimer": 0,
+  "maliciousSpikeActive": false,
+  "normalTrafficDist": null,
+  "intervention": {
+    "trafficShiftTimer": 0,
+    "trafficShiftActive": false,
+    "currentShift": null,
+    "originalTrafficDist": null,
+    "randomEventTimer": 0,
+    "activeEvent": null,
+    "eventEndTime": 0,
+    "pausedEvent": null,
+    "remainingTime": 0,
+    "currentMilestoneIndex": 0,
+    "rpsMultiplier": 1,
+    "recentEvents": [],
+    "warnings": [],
+    "pausedOutageServiceId": null,
+    "costMultiplier": 1,
+    "trafficBurstMultiplier": 1
+  },
+  "resilience": {
+    "trips": 0,
+    "retries": 0,
+    "outages": 1,
+    "drained": 0
+  },
+  "pager": {
+    "enabled": true,
+    "nextPageAt": 312.5,
+    "pages": [
+      {
+        "id": 1,
+        "kind": "leak",
+        "serviceId": "svc_vo4k54kuz",
+        "openedAt": 200,
+        "phase": "failing",
+        "left": 12,
+        "factor": 0.7,
+        "offline": false,
+        "crashes": 0,
+        "rolling": false,
+        "surge": false,
+        "surgeLeft": 0,
+        "rolled": 0,
+        "frozenFactor": 1,
+        "byRunbook": false
+      },
+      {
+        "id": 2,
+        "kind": "down",
+        "serviceId": "svc_r7ej2jibu",
+        "openedAt": 240,
+        "phase": "down",
+        "left": 0,
+        "offline": true,
+        "repair": null
+      }
+    ],
+    "seq": 2,
+    "stats": {
+      "opened": 2,
+      "fixed": 0,
+      "fixSecTotal": 0,
+      "crashes": 0,
+      "runbookFixes": 0
+    },
+    "runbook": false,
+    "runbookOffered": false
+  },
+  "inference": {
+    "expired": 0
+  },
+  "power": {
+    "usedKw": 0,
+    "capKw": 8
+  },
+  "campaign": {
+    "active": false,
+    "currentLevelId": null,
+    "level": null,
+    "objectiveResults": {},
+    "bonusResults": {},
+    "startedAt": 0,
+    "ended": false,
+    "outcome": null,
+    "failureReason": null,
+    "regionOutageFired": false,
+    "regionOutage": null
+  },
+  "autoRepairEnabled": false,
+  "hints": {
+    "lastHintTime": 0,
+    "dismissedHints": {},
+    "hintCooldown": 30
+  },
+  "finances": {
+    "income": {
+      "byType": {
+        "STATIC": 0,
+        "READ": 0,
+        "WRITE": 0,
+        "UPLOAD": 0,
+        "SEARCH": 0
+      },
+      "countByType": {
+        "STATIC": 0,
+        "READ": 0,
+        "WRITE": 0,
+        "UPLOAD": 0,
+        "SEARCH": 0,
+        "blocked": 0
+      },
+      "requests": 0,
+      "blocked": 0,
+      "total": 0
+    },
+    "expenses": {
+      "services": 395,
+      "upkeep": 0,
+      "repairs": 0,
+      "autoRepair": 0,
+      "byService": {
+        "waf": 0,
+        "alb": 50,
+        "compute": 120,
+        "db": 150,
+        "s3": 0,
+        "cache": 0,
+        "sqs": 0,
+        "search": 0,
+        "replica": 0,
+        "apigw": 0,
+        "nosql": 0,
+        "cdn": 0,
+        "serverless": 0,
+        "monitor": 75,
+        "dlq": 0,
+        "pubsub": 0,
+        "auth": 0,
+        "scheduler": 0,
+        "notify": 0,
+        "container": 0,
+        "stream": 0,
+        "dns": 0,
+        "warehouse": 0,
+        "gpu": 0,
+        "infgw": 0,
+        "power": 0
+      },
+      "countByService": {
+        "waf": 0,
+        "alb": 1,
+        "compute": 2,
+        "db": 1,
+        "s3": 0,
+        "cache": 0,
+        "sqs": 0,
+        "search": 0,
+        "apigw": 0,
+        "nosql": 0,
+        "cdn": 0,
+        "replica": 0,
+        "serverless": 0,
+        "monitor": 1,
+        "dlq": 0,
+        "pubsub": 0,
+        "auth": 0,
+        "scheduler": 0,
+        "notify": 0,
+        "container": 0,
+        "stream": 0,
+        "dns": 0,
+        "warehouse": 0,
+        "gpu": 0,
+        "infgw": 0,
+        "power": 0
+      }
+    }
+  },
+  "internetConnections": [
+    "svc_36zqy3qpb"
+  ]
+}

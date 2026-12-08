@@ -129,7 +129,8 @@
 //   - Service.update()'s SQS pull loop does not pull into an offline node.
 //
 // State: STATE.pager (plain data, so a save stays serializable; resetPager()
-// rebuilds it on resetGame and on loadGameState) and service.page, the open
+// rebuilds it on resetGame and on loadGameState, and restorePager() puts a
+// save's open pages back: SAVE AND LOAD, below) and service.page, the open
 // page of that node or null. One page per node, never two, whatever its
 // kind. A page that closes keeps a note of how (page.closed: "restart",
 // "replace", "repair", "runbook" when the Auto-restart runbook restarted it,
@@ -201,11 +202,47 @@
 //   - THE MIX SHIFTS toward Node down: each kind's weight in a slot's draw
 //     is CONFIG.pager.mix times runbook.mixShift (1:1 becomes 1:2). The draw
 //     itself is unchanged: the same number of Math.random calls per slot.
-//   - SAVED with the run: STATE.pager is spread into the save, and
-//     resetPager(saved) keeps the purchase and the offer when a loaded On
-//     Call run turns the pager on again. A Classic run never has one:
-//     buyRunbook() refuses while the pager is off, and only updatePager(),
-//     which never runs then, would act on it.
+//   - SAVED with the run (SAVE AND LOAD, below): resetPager(saved) keeps the
+//     purchase and the offer when a loaded On Call run turns the pager on
+//     again. A Classic run never has one: buyRunbook() refuses while the
+//     pager is off, and only updatePager(), which never runs then, would act
+//     on it.
+//
+// SAVE AND LOAD (phase B unit 12): a save made during an On Call run keeps
+// its pages, and loading it picks them up where they were.
+//   - SAVE. pagerSaveData() is the save's `pager` (persistence/save-load.js
+//     saveGameState): the schedule (nextPageAt, the next slot's game time,
+//     and seq, the page counter), the stats, the runbook's two flags, and
+//     every open page as the plain data it already is: its kind, its node's
+//     id, its phase and the seconds left in it (`left`; with the phase's
+//     length that is the seconds into it), a leak's capacity (`factor`) and
+//     crashes, a restart's progress (rolling or not, the surge instance and
+//     its warmup left, the instances already rolled, the leak the rest keep,
+//     whether the runbook started it) and a Node down's repair under way.
+//     A Classic run (the pager off) saves no pages, whatever STATE holds.
+//     The save's version stays "2.0": `pager` is an optional field, read
+//     defensively, and saves before this unit already carried STATE.pager
+//     (spread with the rest of STATE) in this same shape.
+//   - LOAD. loadGameState() calls resetPager(saved) first, which decides
+//     whether the loaded run pages at all (the mode and the preview switch,
+//     as for a new run) and keeps the runbook; then, once the board is back,
+//     restorePager(saved), which puts each page back on its node by id with
+//     everything above, a surge instance included (booting or ready: unlike
+//     the scaler's own warming instances, which a load drops, it is the
+//     restart's progress, and the card counts it down). The schedule and the
+//     stats carry on from the save. The cards and rings come back on the next
+//     rendered frame (src/ui/oncall-ui.js reads STATE.pager).
+//   - NOT RESTORED, on purpose: an old save without a pager, a Classic run's
+//     save (its schedule never ran, so its slot time is stale), and any save
+//     loaded where the pager is off (a tab without the preview switch, or a
+//     mode that never pages) load as before: no page open and the next slot
+//     minIntervalSec after the load. A page that does not fit the restored
+//     board (no node with its id, a type that never has that kind of page, a
+//     node that already has one, an unknown kind or phase: a damaged or
+//     hand-edited file) is dropped, never forced. The save's requests are
+//     not kept (a save never kept any), so a restored crash or Node down has
+//     nothing on it to end; the outage it counted is in the save's run, and
+//     a load restarts the resilience counters as before.
 
 import { CONFIG, TRAFFIC_TYPES } from "../config.js";
 import { STATE } from "../state.js";
@@ -253,12 +290,21 @@ function freshStats() {
     return { opened: 0, fixed: 0, fixSecTotal: 0, crashes: 0, runbookFixes: 0 };
 }
 
+// Take every node's page off it (resetPager, and restorePager's clean slate).
+function unlinkPages() {
+    for (const s of STATE.services) {
+        const hadSurge = !!s.page?.surge;
+        s.page = null;
+        if (hadSurge) refreshSatellites(s); // the surge instance goes with it
+    }
+}
+
 /**
  * A new run's pager: nothing open, the first slot at the unlock time. Called
  * by resetGame() (after the clock is rewound) and by loadGameState() (after
  * it is restored): a loaded run's next page comes minIntervalSec after the
- * load, not at once. A save holds no live pages yet (unit 12 of the plan
- * adds that), so loading clears them, like the rolling metrics windows.
+ * load, not at once, unless restorePager() then puts the save's own schedule
+ * and pages back (an On Call save; see SAVE AND LOAD in the header).
  * On when CONFIG.pager.enabled or the preview switch says so, and then only
  * in a survival run (both callers set STATE.gameMode first).
  *
@@ -270,11 +316,7 @@ function freshStats() {
 function resetPager(saved = null) {
     const cfg = CONFIG.pager;
     const now = STATE.elapsedGameTime || 0;
-    for (const s of STATE.services) {
-        const hadSurge = !!s.page?.surge;
-        s.page = null;
-        if (hadSurge) refreshSatellites(s); // the surge instance goes with it
-    }
+    unlinkPages();
     const enabled = (!!cfg?.enabled || onCallPreview) && STATE.gameMode === "survival";
     const runbook = enabled && saved?.runbook === true;
     STATE.pager = {
@@ -914,6 +956,159 @@ function buyRunbook() {
     return true;
 }
 
+// ------------------------------------------------------- save and load (B12)
+
+const LEAK_PHASES = ["warning", "failing", "crashed", "restarting"];
+const DOWN_PHASES = ["down", "repairing"];
+
+// A number from a save, or `fallback` when it is missing or not a finite
+// number (Infinity, the parked scheduler's slot, is written as null).
+function savedNumber(value, fallback) {
+    return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function clampFactor(value) {
+    return Math.min(1, Math.max(CONFIG.pager.leak.floor, savedNumber(value, 1)));
+}
+
+/**
+ * The pager's part of a save (SAVE AND LOAD in the header): what
+ * persistence/save-load.js saveGameState() writes as the save's `pager`.
+ * Fresh copies, so the save never holds the live pages; a page is flat plain
+ * data, so a shallow copy is the whole of it. A Classic run (the pager off)
+ * saves no pages.
+ */
+function pagerSaveData() {
+    const pager = STATE.pager;
+    if (!pager) return null;
+    const on = !!pager.enabled;
+    return {
+        enabled: on,
+        nextPageAt: pager.nextPageAt,
+        pages: on ? pager.pages.map((page) => ({ ...page })) : [],
+        seq: pager.seq,
+        stats: { ...freshStats(), ...pager.stats },
+        runbook: !!pager.runbook,
+        runbookOffered: !!pager.runbookOffered,
+    };
+}
+
+// One saved page rebuilt on its restored node, or null when it does not fit
+// the board (see the header). The id is settled by restorePager().
+function restoredPage(data, now) {
+    if (!data || typeof data !== "object") return null;
+    const service = serviceById(data.serviceId);
+    if (!service || service.page) return null;
+    const left = Math.max(0, savedNumber(data.left, 0));
+    // The fields in the order openLeakPage/openDownPage write them, so a
+    // restored page is shaped like a live one.
+    const head = (kind) => ({
+        id: data.id,
+        kind,
+        serviceId: service.id,
+        openedAt: savedNumber(data.openedAt, now),
+    });
+    if (data.kind === DOWN) {
+        if (!canGoDown(service) || !DOWN_PHASES.includes(data.phase)) return null;
+        const repairing = data.phase === "repairing";
+        return {
+            ...head(DOWN),
+            phase: data.phase,
+            left: repairing ? left : 0,
+            offline: true,
+            repair: repairing ? (data.repair === "now" ? "now" : "slow") : null,
+        };
+    }
+    if (data.kind !== LEAK) return null;
+    if (!CONFIG.pager.leak.types.includes(service.type) || !LEAK_PHASES.includes(data.phase)) {
+        return null;
+    }
+    const restarting = data.phase === "restarting";
+    const rolling = restarting && data.rolling === true;
+    // The surge instance belongs to the ASG: a node restored without one has
+    // none (advanceRestart's rule for an ASG switched off mid-restart).
+    const surge = rolling && data.surge === true && !!service.asgEnabled;
+    const surgeLeft = surge ? Math.max(0, savedNumber(data.surgeLeft, 0)) : 0;
+    let factor = 1;
+    if (data.phase === "failing") factor = clampFactor(data.factor);
+    else if (data.phase === "crashed") factor = CONFIG.pager.leak.floor;
+    else if (restarting) factor = clampFactor(data.factor);
+    // Offline exactly when the live page would be: a crash, a lone node's
+    // restart, and a roll left with nothing to carry the traffic once its
+    // surge instance is up (advanceRestart works it out again every frame).
+    let offline = false;
+    if (data.phase === "crashed") offline = true;
+    else if (restarting && !rolling) offline = true;
+    else if (rolling && !(surge && surgeLeft > 0)) offline = (service.instances || 1) + (surge ? 1 : 0) < 2;
+    return {
+        ...head(LEAK),
+        phase: data.phase,
+        left,
+        factor,
+        offline,
+        crashes: Math.max(0, Math.floor(savedNumber(data.crashes, 0))),
+        rolling,
+        surge,
+        surgeLeft,
+        rolled: restarting ? Math.max(0, Math.floor(savedNumber(data.rolled, 0))) : 0,
+        frozenFactor: restarting ? clampFactor(data.frozenFactor) : 1,
+        byRunbook: restarting && data.byRunbook === true,
+    };
+}
+
+/**
+ * Put a save's On Call run back (SAVE AND LOAD in the header): its schedule,
+ * its stats and its open pages, each on its node where it was. loadGameState()
+ * calls it after resetPager(saved) and after the board is restored, so every
+ * page finds its node by id. Does nothing (the pager stays as resetPager left
+ * it) when the pager is off for the loaded run, or when `saved` is missing or
+ * not an On Call run's. Returns the pages it restored.
+ */
+function restorePager(saved) {
+    const pager = STATE.pager;
+    if (!pager?.enabled || !saved || typeof saved !== "object" || saved.enabled !== true) return [];
+    const now = STATE.elapsedGameTime || 0;
+    unlinkPages(); // a clean slate, as resetPager left it
+    // The parked scheduler (Infinity) comes back as null: resetPager's slot,
+    // minIntervalSec after the load, stands.
+    pager.nextPageAt = savedNumber(saved.nextPageAt, pager.nextPageAt);
+    const stats = freshStats();
+    for (const key of Object.keys(stats)) {
+        stats[key] = Math.max(0, savedNumber(saved.stats?.[key], 0));
+    }
+    pager.stats = stats;
+
+    const pages = [];
+    for (const data of Array.isArray(saved.pages) ? saved.pages : []) {
+        const page = restoredPage(data, now);
+        if (!page) continue;
+        // Claimed at once, so a second saved page on the same node is dropped.
+        serviceById(page.serviceId).page = page;
+        pages.push(page);
+    }
+    // Ids: the saved one when it is a positive whole number no other page
+    // took, else a fresh one past every id in play; seq carries on from the
+    // save, never under an id it holds, so the next page is newer than all.
+    const taken = new Set();
+    let seq = Math.max(0, Math.floor(savedNumber(saved.seq, 0)));
+    for (const page of pages) {
+        if (Number.isInteger(page.id) && page.id > 0 && !taken.has(page.id)) {
+            taken.add(page.id);
+            seq = Math.max(seq, page.id);
+        } else {
+            page.id = null;
+        }
+    }
+    for (const page of pages) if (page.id === null) page.id = ++seq;
+    pager.seq = seq;
+    pager.pages = pages;
+    for (const page of pages) {
+        // A restart's surge instance is drawn with the fleet.
+        if (page.surge) refreshSatellites(serviceById(page.serviceId));
+    }
+    return pages;
+}
+
 export {
     buyRunbook,
     canGoDown,
@@ -923,6 +1118,7 @@ export {
     openLeakPage,
     pageNotice,
     pagerCapacityUnits,
+    pagerSaveData,
     readOnCallSwitch,
     repairNow,
     repairNowCost,
@@ -931,6 +1127,7 @@ export {
     replaceNode,
     resetPager,
     restartNode,
+    restorePager,
     restartRolls,
     restartSurges,
     runbookBlocker,

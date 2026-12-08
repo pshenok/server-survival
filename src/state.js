@@ -128,9 +128,10 @@ export const STATE = {
     },
 
     // The On Call pager (src/sim/pager.js), survival only. resetPager() owns
-    // this, from resetGame() and loadGameState(). Plain data only: a save
-    // spreads STATE, so a page names its node by id and never holds the
-    // Service itself (the Service holds the page, as service.page).
+    // this, from resetGame() and loadGameState(), and restorePager() puts an
+    // On Call save's open pages back after a load. Plain data only: a save
+    // writes it (pagerSaveData), so a page names its node by id and never
+    // holds the Service itself (the Service holds the page, as service.page).
     pager: {
         enabled: false,
         nextPageAt: 0,
