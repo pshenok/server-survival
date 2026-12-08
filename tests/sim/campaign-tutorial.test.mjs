@@ -60,7 +60,7 @@ describe("the campaign teaches a first-timer (#263)", () => {
 
 describe("steps the level cannot offer are skipped (#263)", () => {
   it("campaign level 1 forbids the CDN the tutorial asks for", () => {
-    // The trap this avoids. Level 1's palette is waf/alb/compute/db/s3 — no
+    // The trap this avoids. Level 1's palette is waf/alb/compute/db — no
     // CDN — while the walkthrough has three CDN steps. Without skipping, the
     // tutorial stalls on an instruction the player physically cannot follow,
     // which is worse than no tutorial at all.

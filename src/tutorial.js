@@ -4,7 +4,7 @@ import { i18n } from "./i18n.js";
 
 const TUTORIAL_STORAGE_KEY = 'serverSurvivalTutorialComplete';
 
-function getTutorialSteps() {
+export function getTutorialSteps() {
     return [
     {
         id: 'welcome',
