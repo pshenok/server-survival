@@ -46,7 +46,16 @@ export const CAMPAIGN_LEVELS = [
         preBuilt: { services: [], connections: [] },
         trafficDistribution: { STATIC: 0, READ: 0.85, WRITE: 0.1, UPLOAD: 0, SEARCH: 0, MALICIOUS: 0.05 },
         rps: 2,
-        allowedServices: ["waf", "alb", "compute", "db", "s3"],
+        // No S3 (#339). The tutorial runs on this level, and it was written
+        // for Survival's $500: with Storage on offer it walked a first-timer
+        // through WAF 40 + ALB 50 + Compute 60 + S3 25 + DB 150 = $325 on a
+        // $300 budget, so the last purchase, the Database, could not be made
+        // and the tutorial stalled on it. The mix has no STATIC or UPLOAD, so
+        // Storage had nothing to do here anyway, and without it the palette
+        // is exactly the chain the briefing names. The tutorial skips steps
+        // whose service the level does not offer (#263), so both S3 steps
+        // drop out on their own.
+        allowedServices: ["waf", "alb", "compute", "db"],
         objectives: {
             primary: [
                 { id: "process_50_read", check: (s) => CampaignObjectives.completedOfType(s, "READ") >= 50 },
