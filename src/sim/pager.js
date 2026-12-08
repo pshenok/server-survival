@@ -132,7 +132,8 @@
 // rebuilds it on resetGame and on loadGameState) and service.page, the open
 // page of that node or null. One page per node, never two, whatever its
 // kind. A page that closes keeps a note of how (page.closed: "restart",
-// "replace", "repair", or "dropped" when its node was demolished) and when
+// "replace", "repair", "runbook" when the Auto-restart runbook restarted it,
+// or "dropped" when its node was demolished) and when
 // (page.closedAt), so the card that showed it can say "Fixed in 12s" after
 // it has left STATE.pager.pages.
 //
@@ -177,6 +178,34 @@
 // a silent leak's card arrives and a late card turns into the on-time one;
 // removed during a leak's first warning, its card leaves until the failures
 // bring it back late.
+//
+// THE AUTO-RESTART RUNBOOK (phase B unit 11, CONFIG.pager.runbook): a
+// one-off purchase, $200, in On Call only.
+//   - OFFERED once the first leak page has reached the player
+//     (runbookOffered(): a leak with a pageNotice, so a leak that is still
+//     silent for want of Monitoring does not give itself away through the
+//     offer). The flag latches for the run; the page card's stack shows the
+//     control from then on (src/ui/oncall-ui.js).
+//   - BOUGHT with buyRunbook(), which needs a Load Balancer on the board
+//     (health checks are the load balancer's job) and the money
+//     (runbookBlocker() says which is missing). It is the player's for the
+//     rest of the run, whatever happens to that Load Balancer later.
+//   - ONCE BOUGHT, a leaking node whose capacity has fallen to
+//     triggerFactor (50%: its failing phase at or under it, or a crash)
+//     restarts itself through restartNode(), the button's own restart:
+//     rolling with its surge instance on a fleet, at the cap without one,
+//     6 s offline on a lone node. The page then closes as fixed by the
+//     runbook (page.closed "runbook", stats.runbookFixes). A restart the
+//     player already started is left alone, and the player can still answer
+//     a leak before the runbook does.
+//   - THE MIX SHIFTS toward Node down: each kind's weight in a slot's draw
+//     is CONFIG.pager.mix times runbook.mixShift (1:1 becomes 1:2). The draw
+//     itself is unchanged: the same number of Math.random calls per slot.
+//   - SAVED with the run: STATE.pager is spread into the save, and
+//     resetPager(saved) keeps the purchase and the offer when a loaded On
+//     Call run turns the pager on again. A Classic run never has one:
+//     buyRunbook() refuses while the pager is off, and only updatePager(),
+//     which never runs then, would act on it.
 
 import { CONFIG, TRAFFIC_TYPES } from "../config.js";
 import { STATE } from "../state.js";
@@ -221,19 +250,24 @@ function setOnCallPreview(on) {
 }
 
 function freshStats() {
-    return { opened: 0, fixed: 0, fixSecTotal: 0, crashes: 0 };
+    return { opened: 0, fixed: 0, fixSecTotal: 0, crashes: 0, runbookFixes: 0 };
 }
 
 /**
  * A new run's pager: nothing open, the first slot at the unlock time. Called
  * by resetGame() (after the clock is rewound) and by loadGameState() (after
  * it is restored): a loaded run's next page comes minIntervalSec after the
- * load, not at once. A save holds no live pages yet (unit 11 of the plan
+ * load, not at once. A save holds no live pages yet (unit 12 of the plan
  * adds that), so loading clears them, like the rolling metrics windows.
  * On when CONFIG.pager.enabled or the preview switch says so, and then only
  * in a survival run (both callers set STATE.gameMode first).
+ *
+ * `saved` is the save's own STATE.pager (loadGameState passes it): a loaded
+ * On Call run keeps its Auto-restart runbook, bought or offered. Nothing is
+ * kept when the pager comes back off (a Classic load, or a tab without the
+ * preview switch): Classic never has a runbook.
  */
-function resetPager() {
+function resetPager(saved = null) {
     const cfg = CONFIG.pager;
     const now = STATE.elapsedGameTime || 0;
     for (const s of STATE.services) {
@@ -241,12 +275,16 @@ function resetPager() {
         s.page = null;
         if (hadSurge) refreshSatellites(s); // the surge instance goes with it
     }
+    const enabled = (!!cfg?.enabled || onCallPreview) && STATE.gameMode === "survival";
+    const runbook = enabled && saved?.runbook === true;
     STATE.pager = {
-        enabled: (!!cfg?.enabled || onCallPreview) && STATE.gameMode === "survival",
+        enabled,
         nextPageAt: now >= cfg.unlockSec ? now + cfg.minIntervalSec : cfg.unlockSec,
         pages: [],
         seq: 0,
         stats: freshStats(),
+        runbook,
+        runbookOffered: runbook || (enabled && saved?.runbookOffered === true),
     };
 }
 
@@ -308,6 +346,9 @@ function openLeakPage(service) {
         surgeLeft: 0,
         rolled: 0,
         frozenFactor: 1,
+        // The restart under way is the Auto-restart runbook's (B11), not the
+        // player's: the page then closes as "runbook".
+        byRunbook: false,
     };
     pager.pages.push(page);
     pager.stats.opened++;
@@ -457,9 +498,9 @@ function crash(service, page, overshoot) {
     sweepCrashedNode(service);
 }
 
-// Close a page. `how` is "restart", "replace" or "repair" for a fix, null
-// when the node is gone (demolished): that page is dropped, not counted as
-// fixed.
+// Close a page. `how` is "restart", "replace", "repair" or "runbook" for a
+// fix, null when the node is gone (demolished): that page is dropped, not
+// counted as fixed.
 function closePage(page, service, how) {
     const pager = STATE.pager;
     pager.pages = pager.pages.filter((p) => p !== page);
@@ -474,6 +515,7 @@ function closePage(page, service, how) {
     if (how) {
         pager.stats.fixed++;
         pager.stats.fixSecTotal += (STATE.elapsedGameTime || 0) - page.openedAt;
+        if (how === "runbook") pager.stats.runbookFixes++;
     }
 }
 
@@ -509,7 +551,19 @@ function advanceRestart(page, service, dt) {
             return;
         }
     }
-    closePage(page, service, "restart");
+    closePage(page, service, page.byRunbook ? "runbook" : "restart");
+}
+
+// The Auto-restart runbook (see the header): once bought, a leak whose node
+// has fallen to triggerFactor of its capacity (failing at or under it, or
+// crashed) restarts through restartNode(), the button's own restart. One
+// that is already restarting is left alone (restartNode refuses it).
+function runbookActs(page, service) {
+    if (!STATE.pager.runbook) return;
+    const low =
+        page.phase === "crashed" ||
+        (page.phase === "failing" && page.factor <= CONFIG.pager.runbook.triggerFactor);
+    if (low && restartNode(service)) page.byRunbook = true;
 }
 
 // One frame of a Node down page: whatever landed on the node ends, and a
@@ -565,6 +619,7 @@ function advancePage(page, dt) {
             }
             break;
     }
+    runbookActs(page, service);
 }
 
 function drawGapSec() {
@@ -584,6 +639,14 @@ function eligible(kind, service) {
     return CONFIG.pager.leak.types.includes(service.type);
 }
 
+// A kind's weight in a slot's draw: CONFIG.pager.mix, shifted by the
+// runbook's mixShift once it is bought (toward Node down: see the header).
+function kindWeight(kind) {
+    const base = CONFIG.pager.mix?.[kind] ?? 1;
+    if (!STATE.pager?.runbook) return base;
+    return base * (CONFIG.pager.runbook?.mixShift?.[kind] ?? 1);
+}
+
 /**
  * What a slot opens: { kind, service }, or null when no unlocked kind with a
  * weight has a node free of pages. Draws Math.random once, and only when
@@ -592,7 +655,7 @@ function eligible(kind, service) {
 function drawPage(now) {
     const pools = [];
     for (const kind of KINDS) {
-        const weight = CONFIG.pager.mix?.[kind] ?? 1;
+        const weight = kindWeight(kind);
         if (!(weight > 0) || !kindUnlocked(kind, now)) continue;
         const nodes = STATE.services.filter((s) => !s.page && eligible(kind, s));
         if (nodes.length > 0) pools.push({ kind, weight, nodes });
@@ -641,6 +704,7 @@ function updatePager(dt) {
         }
         pager.nextPageAt += drawGapSec();
     }
+    runbookOffered(); // latches the offer once a leak has reached the player
 }
 
 /**
@@ -788,7 +852,70 @@ function pageNotice(page) {
     return { late: true, lateSec: Math.round(CONFIG.pager.leak.warningSec) };
 }
 
+// ------------------------------------------------- the Auto-restart runbook
+
+/** What buyRunbook() charges (CONFIG.pager.runbook.cost). */
+function runbookCost() {
+    return CONFIG.pager.runbook?.cost ?? 0;
+}
+
+/**
+ * Whether the Auto-restart runbook is on offer in this run: the pager is on
+ * and a leak page has reached the player (pageNotice), now or earlier in the
+ * run (the flag latches), or the runbook is already bought. updatePager()
+ * asks every frame and the page card's stack asks every rendered frame, so a
+ * leak heard while the game is paused (Monitoring placed mid-warning) offers
+ * it at once too.
+ */
+function runbookOffered() {
+    const pager = STATE.pager;
+    if (!pager?.enabled || STATE.gameMode !== "survival") return false;
+    if (!pager.runbookOffered && pager.pages.some((p) => p.kind === LEAK && pageNotice(p))) {
+        pager.runbookOffered = true;
+    }
+    return !!pager.runbookOffered || !!pager.runbook;
+}
+
+/**
+ * Why the runbook cannot be bought right now, or null when it can: "off" (no
+ * On Call run: Classic, campaign, sandbox), "owned" (bought already),
+ * "no-lb" (no Load Balancer on the board: health checks are its job), or
+ * "no-money". The control in the on-call stack says the reason.
+ */
+function runbookBlocker() {
+    const pager = STATE.pager;
+    if (!pager?.enabled || STATE.gameMode !== "survival") return "off";
+    if (pager.runbook) return "owned";
+    const needs = CONFIG.pager.runbook?.needsType || "alb";
+    if (!STATE.services.some((s) => s.type === needs)) return "no-lb";
+    if (STATE.money < runbookCost()) return "no-money";
+    return null;
+}
+
+/**
+ * Buy the Auto-restart runbook (see the header). Returns false, changing
+ * nothing, when runbookBlocker() names a reason; short of money, the money
+ * counter flashes, as a placement does. The price is its own line in the
+ * finances (expenses.runbook), not a service's.
+ */
+function buyRunbook() {
+    const why = runbookBlocker();
+    if (why) {
+        if (why === "no-money") flashMoney();
+        return false;
+    }
+    const cost = runbookCost();
+    STATE.money -= cost;
+    if (STATE.finances) {
+        STATE.finances.expenses.runbook = (STATE.finances.expenses.runbook || 0) + cost;
+    }
+    STATE.pager.runbook = true;
+    STATE.pager.runbookOffered = true;
+    return true;
+}
+
 export {
+    buyRunbook,
     canGoDown,
     canRepairNow,
     isOnCallPreview,
@@ -806,6 +933,9 @@ export {
     restartNode,
     restartRolls,
     restartSurges,
+    runbookBlocker,
+    runbookCost,
+    runbookOffered,
     setOnCallPreview,
     updatePager,
 };

@@ -278,6 +278,14 @@ function updateFinancesDisplay() {
             )}</span></div>`;
         }
 
+        // The On Call Auto-restart runbook (src/sim/pager.js): a one-off
+        // purchase, under its own name. Only an On Call run ever books one.
+        if (f.expenses.runbook > 0) {
+            expenseHtml += `<div class="flex justify-between mt-1 border-t border-gray-800"><span class="text-cyan-300">${i18n.t('oncall_runbook_name')}</span><span class="text-red-300">-$${Math.floor(
+                f.expenses.runbook
+            )}</span></div>`;
+        }
+
         // Mitigation costs
         if (f.expenses.mitigation > 0) {
             expenseHtml += `<div class="flex justify-between mt-1 border-t border-gray-800"><span class="text-blue-300">DDoS Mitigation</span><span class="text-red-300">-$${Math.floor(
@@ -305,6 +313,7 @@ function updateFinancesDisplay() {
         f.expenses.repairs +
         f.expenses.autoRepair +
         (f.expenses.dlq || 0) +
+        (f.expenses.runbook || 0) +
         (f.expenses.mitigation || 0) +
         (f.expenses.breach || 0);
     const expenseTotal = document.getElementById("expense-total");

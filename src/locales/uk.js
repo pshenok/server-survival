@@ -1016,4 +1016,11 @@ export const UK_TRANSLATIONS = {
     "oncall_repair_no_money": "Бракує грошей: терміновий ремонт коштує ${cost}.",
     "oncall_late_title": "Клієнти помітили першими",
     "oncall_late_body": "Виявлено на {s} с пізніше. Моніторинг викликає вас ще на попередженні.",
+    "oncall_runbook_buy": "Ранбук: автоперезапуск · ${cost}",
+    "oncall_runbook_hint": "Вузол із витоком памʼяті сам перезапускається на {pct}% потужності.",
+    "oncall_runbook_no_lb": "Потрібен балансувальник: перевірки стану робить саме він.",
+    "oncall_runbook_no_money": "Бракує грошей: ранбук коштує ${cost}.",
+    "oncall_runbook_on": "Ранбук: автоперезапуск · увімкнено",
+    "oncall_runbook_name": "Ранбук: автоперезапуск",
+    "oncall_fixed_runbook": "Виправлено ранбуком за {s} с.",
 };

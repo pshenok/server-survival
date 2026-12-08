@@ -39,6 +39,19 @@
 //      exactly the same with or without it; the late copy in all 11 locales.
 //   B6's and B8's tests above and below run on a board WITH Monitoring
 //   (survivalRun's default), which is where B9 leaves B6's behaviour.
+// And from B11's (the Auto-restart runbook):
+//   9. RUNBOOK. Its control at the foot of the stack, on offer once the
+//      first leak reaches the player (a silent one does not give itself
+//      away) and from then on, between pages too; disabled with "Health
+//      checks are the load balancer's job." without a Load Balancer and with
+//      its price without the money; a tap buys it and folds it to its "on"
+//      line, without moving the camera; a leak it fixed leaves with "Fixed
+//      by the runbook in {s}s"; on a phone it stays a full control under the
+//      chips; a locale switch, resetGame, Classic (none), and its own line in
+//      the expense panel. Its rules in the sim are in pager.test.mjs (B11).
+//   Once a leak has reached the player the runbook control stays in the
+//   stack, so B6's and B9's "nothing left" checks read "only the runbook
+//   control left" (onlyRunbookLeft).
 // happy-dom does no layout: real geometry (the card top-right at 1440x900,
 // the chips clear of the toolbar, the money and the HUD tabs at 375x812) was
 // checked in headless Chromium.
@@ -60,16 +73,20 @@ import {
     readOnCallSwitch,
     repairNowCost,
     replaceCost,
+    runbookCost,
     setOnCallPreview,
     updatePager,
 } from "../../src/sim/pager.js";
+import { updateFinancesDisplay } from "../../src/core/economy.js";
 import { startCampaignLevel } from "../../src/ui/campaign-ui.js";
 import {
     ONCALL_MAX_CARDS,
     ONCALL_RESULT_SEC,
     getOnCallCards,
     getPageRings,
+    getRunbookControl,
     isCompactViewport,
+    runbookModel,
     syncOnCallUI,
 } from "../../src/ui/oncall-ui.js";
 
@@ -86,6 +103,13 @@ const BOOT_PREVIEW = isOnCallPreview();
 const stack = () => document.getElementById("oncall-stack");
 const cardEls = () => [...stack().querySelectorAll(".oc-card")];
 const cardOf = (page) => getOnCallCards().find((r) => r.page === page);
+// Once a leak page has reached the player, the Auto-restart runbook's control
+// (B11) stays at the foot of the stack for the rest of the run: with every
+// card gone, it is all the stack still shows.
+const onlyRunbookLeft = () =>
+    !stack().hidden &&
+    stack().children.length === 1 &&
+    stack().children[0] === getRunbookControl()?.root;
 
 function quietly(fn) {
     // i18n.setLocale logs the whole translation table.
@@ -435,7 +459,7 @@ describe("cards: the two fixes", () => {
 
         syncOnCallUI(ONCALL_RESULT_SEC + 0.1);
         expect(getOnCallCards()).toEqual([]);
-        expect(stack().hidden).toBe(true);
+        expect(onlyRunbookLeft()).toBe(true); // B11: the offer stays
     });
 
     it("a rolling restart says it boots its surge instance, then which instance is out", () => {
@@ -502,7 +526,7 @@ describe("cards: the two fixes", () => {
         expect(page.closed).toBe("dropped");
         syncOnCallUI(0);
         expect(getOnCallCards()).toEqual([]);
-        expect(stack().hidden).toBe(true);
+        expect(onlyRunbookLeft()).toBe(true); // B11: the offer stays
     });
 
     it("a card whose node is gone goes even while the game is paused", () => {
@@ -827,7 +851,7 @@ describe("Monitoring decides when you hear about it (B9)", () => {
         deleteObject(monitorNode().id);
         syncOnCallUI(0);
         expect(cardOf(page)).toBeUndefined();
-        expect(stack().hidden).toBe(true);
+        expect(onlyRunbookLeft()).toBe(true); // B11: heard once, the offer stays
         expect(getPageRings()).toEqual([]);
         expect(ring.material.disposed).toBe(true);
         // Then the customers find it.
@@ -1138,6 +1162,209 @@ describe("the paged node's ring", () => {
     });
 });
 
+// =============================================================== runbook
+
+// The Auto-restart runbook's seven strings (B11).
+const RUNBOOK_KEYS = [
+    "oncall_runbook_buy",
+    "oncall_runbook_hint",
+    "oncall_runbook_no_lb",
+    "oncall_runbook_no_money",
+    "oncall_runbook_on",
+    "oncall_runbook_name",
+    "oncall_fixed_runbook",
+];
+
+describe("the runbook control (B11)", () => {
+    const control = () => getRunbookControl();
+    const HINT = "A leaking node restarts itself at 50% capacity.";
+    const NO_LB = "Needs a Load Balancer. Health checks are the load balancer's job.";
+
+    it("is not on offer before the first leak reaches the player; then it sits at the foot of the stack, and stays", () => {
+        build("alb", -12);
+        const compute = build("compute", 0);
+        syncOnCallUI();
+        expect(runbookModel()).toBeNull();
+        expect(control()).toBeNull();
+        expect(stack().hidden).toBe(true);
+        // A Node down page is not a leak: no offer.
+        const down = openDownPage(build("db", 12));
+        syncOnCallUI();
+        expect(control()).toBeNull();
+
+        const page = openLeakPage(compute);
+        syncOnCallUI();
+        const rec = control();
+        expect(rec).not.toBeNull();
+        expect(stack().lastElementChild).toBe(rec.root);
+        expect(cardEls()).toHaveLength(2);
+        expect(rec.label.textContent).toBe("Runbook: Auto-restart · $200");
+        expect(rec.btn.disabled).toBe(false);
+        expect(rec.note.textContent).toBe(HINT);
+        expect(rec.note.classList.contains("oc-blocked")).toBe(false);
+        expect(rec.btn.querySelector("svg")).not.toBeNull();
+
+        // Both pages close; the offer stays, so it can be bought between pages.
+        cardOf(page).replace.click();
+        cardOf(down).repairNow.click();
+        advance(DOWN.repairNowSec + 0.5);
+        syncOnCallUI(ONCALL_RESULT_SEC + 0.1); // the repair's result line starts
+        syncOnCallUI(ONCALL_RESULT_SEC + 0.1); // and ends
+        expect(cardEls()).toEqual([]);
+        expect(onlyRunbookLeft()).toBe(true);
+    });
+
+    it("without Monitoring a silent leak does not give itself away through the offer; its failures do", () => {
+        survivalRun({ monitoring: false });
+        build("alb", -12);
+        openLeakPage(build("compute", 0));
+        syncOnCallUI();
+        expect(control()).toBeNull();
+        expect(stack().hidden).toBe(true);
+        advance(LEAK.warningSec + 1);
+        syncOnCallUI(0);
+        expect(control()).not.toBeNull();
+    });
+
+    it("is disabled with the reason without a Load Balancer, and with the price without the money", () => {
+        openLeakPage(build("compute", 0));
+        syncOnCallUI();
+        const rec = control();
+        expect(rec.btn.disabled).toBe(true);
+        expect(rec.note.textContent).toBe(NO_LB);
+        expect(rec.note.classList.contains("oc-blocked")).toBe(true);
+        expect(rec.btn.getAttribute("title")).toBe(NO_LB);
+        expect(STATE.pager.runbook).toBe(false);
+
+        build("alb", -12);
+        syncOnCallUI(0);
+        expect(rec.btn.disabled).toBe(false);
+        expect(rec.note.textContent).toBe(HINT);
+
+        STATE.money = runbookCost() - 1;
+        syncOnCallUI(0);
+        expect(rec.btn.disabled).toBe(true);
+        expect(rec.label.textContent).toBe("Runbook: Auto-restart · $200");
+        expect(rec.note.textContent).toBe("Not enough money: the runbook costs $200.");
+        expect(rec.note.classList.contains("oc-blocked")).toBe(true);
+    });
+
+    it("a tap buys it: the price comes off, it folds to its one-line note, and the camera stays", () => {
+        build("alb", -12);
+        openLeakPage(build("compute", 24, -16));
+        syncOnCallUI();
+        resetCamera();
+        const target = { x: cameraTarget.x, z: cameraTarget.z };
+        const money = STATE.money;
+        const rec = control();
+        rec.btn.click();
+        syncOnCallUI(1); // a whole second: a pan, had one started, would be done
+        expect(STATE.pager.runbook).toBe(true);
+        expect(STATE.money).toBe(money - runbookCost());
+        expect(rec.root.classList.contains("oc-owned")).toBe(true);
+        expect(rec.onLabel.textContent).toBe("Runbook: Auto-restart · on");
+        expect(rec.on.getAttribute("title")).toBe(HINT);
+        expect(rec.btn.disabled).toBe(true);
+        expect(control()).toBe(rec); // the same element, written, not rebuilt
+        expect(cameraTarget.x).toBe(target.x);
+        expect(cameraTarget.z).toBe(target.z);
+        // A second tap buys nothing.
+        rec.btn.click();
+        expect(STATE.money).toBe(money - runbookCost());
+    });
+
+    it("the CSS: a control a tap reaches, 44px, and the owned state hidden by class, not [hidden]", () => {
+        expect(css).toMatch(/\.oc-runbook\s*\{[^}]*pointer-events:\s*auto/);
+        expect(css).toMatch(/\.oc-runbook \.oc-runbook-buy\s*\{[^}]*width:\s*100%/);
+        expect(css).toMatch(/\.oc-btn\s*\{[^}]*min-height:\s*44px/);
+        expect(css).toMatch(
+            /\.oc-runbook\.oc-owned \.oc-runbook-buy,\s*\.oc-runbook\.oc-owned \.oc-runbook-note,\s*\.oc-runbook:not\(\.oc-owned\) \.oc-runbook-on\s*\{[^}]*display:\s*none/
+        );
+        expect(css).toMatch(/\.oc-runbook-note\.oc-blocked\s*\{[^}]*color/);
+    });
+
+    it("a leak the runbook fixed leaves with its own result line", () => {
+        build("alb", -12);
+        const compute = build("compute", 0);
+        const page = openLeakPage(compute);
+        syncOnCallUI();
+        control().btn.click();
+        advance(LEAK.warningSec + LEAK.rampSec + LEAK.restartSec);
+        expect(page.closed).toBe("runbook");
+        syncOnCallUI(0);
+        const card = cardOf(page);
+        expect(card.root.classList.contains("oc-done")).toBe(true);
+        const s = Math.round(page.closedAt - page.openedAt);
+        expect(card.body.textContent).toBe(`Fixed by the runbook in ${s}s.`);
+        expect(card.title.textContent).toBe("PAGE · Memory leak");
+    });
+
+    it("on a phone it stays a full control at the foot of the chips", () => {
+        viewport(375, 812);
+        build("alb", -12);
+        openLeakPage(build("compute", 0));
+        syncOnCallUI();
+        expect(stack().classList.contains("oc-compact")).toBe(true);
+        expect(cardEls()[0].classList.contains("oc-chip")).toBe(true);
+        expect(stack().lastElementChild).toBe(control().root);
+        expect(control().root.classList.contains("oc-chip")).toBe(false);
+    });
+
+    it("re-renders on a locale switch, bought or not, with no emoji", () => {
+        build("alb", -12);
+        openLeakPage(build("compute", 0));
+        syncOnCallUI();
+        const rec = control();
+        quietly(() => i18n.setLocale("de"));
+        expect(rec.label.textContent).toBe(i18n.translations.de.oncall_runbook_buy.replace("{cost}", "200"));
+        expect(rec.note.textContent).toBe(i18n.translations.de.oncall_runbook_hint.replace("{pct}", "50"));
+        rec.btn.click();
+        quietly(() => i18n.setLocale("uk"));
+        expect(rec.onLabel.textContent).toBe(i18n.translations.uk.oncall_runbook_on);
+        expect(/\p{Extended_Pictographic}/u.test(stack().textContent)).toBe(false);
+    });
+
+    it("resetGame takes it away with the cards", () => {
+        build("alb", -12);
+        openLeakPage(build("compute", 0));
+        syncOnCallUI();
+        expect(control()).not.toBeNull();
+        resetGame("survival");
+        expect(control()).toBeNull();
+        expect(stack().children).toHaveLength(0);
+        syncOnCallUI(0);
+        expect(control()).toBeNull();
+    });
+
+    it("Classic: no control, whatever the board or the flags say", () => {
+        survivalRun({ preview: false });
+        build("alb", -12);
+        build("compute", 0);
+        expect(STATE.pager.enabled).toBe(false);
+        STATE.pager.runbookOffered = true; // even forced, the pager decides
+        syncOnCallUI();
+        expect(runbookModel()).toBeNull();
+        expect(control()).toBeNull();
+        expect(stack().hidden).toBe(true);
+    });
+
+    it("the expense panel names it on its own line, and the total counts it", () => {
+        build("alb", -12);
+        openLeakPage(build("compute", 0));
+        syncOnCallUI();
+        updateFinancesDisplay();
+        const total = () => Number(document.getElementById("expense-total").textContent.replace("$", ""));
+        const before = total();
+        expect(document.getElementById("expense-details").textContent).not.toContain("Runbook");
+        control().btn.click();
+        updateFinancesDisplay();
+        const details = document.getElementById("expense-details").textContent;
+        expect(details).toContain("Runbook: Auto-restart");
+        expect(details).toContain(`-$${runbookCost()}`);
+        expect(total()).toBe(before + runbookCost());
+    });
+});
+
 // ================================================================ locales
 
 describe("locales", () => {
@@ -1162,8 +1389,8 @@ describe("locales", () => {
     });
 
     it("every new string is in all 11 locales, with no emoji", () => {
-        expect(KEYS.length).toBeGreaterThanOrEqual(22); // B6's 14, B8's 6, B9's 2
-        for (const key of ["oncall_late_title", "oncall_late_body"]) expect(KEYS).toContain(key);
+        expect(KEYS.length).toBeGreaterThanOrEqual(29); // B6's 14, B8's 6, B9's 2, B11's 7
+        for (const key of ["oncall_late_title", "oncall_late_body", ...RUNBOOK_KEYS]) expect(KEYS).toContain(key);
         const codes = Object.keys(i18n.translations);
         expect(codes).toHaveLength(11);
         const offenders = [];

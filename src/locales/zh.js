@@ -1033,4 +1033,11 @@ export const ZH_TRANSLATIONS = {
     "oncall_repair_no_money": "资金不足：立即修复需要 ${cost}。",
     "oncall_late_title": "客户先发现了",
     "oncall_late_body": "晚了 {s} 秒才发现。Monitoring 会在预警阶段就呼叫你。",
+    "oncall_runbook_buy": "运行手册：自动重启 · ${cost}",
+    "oncall_runbook_hint": "内存泄漏的节点在容量降到 {pct}% 时会自动重启。",
+    "oncall_runbook_no_lb": "需要负载均衡器。健康检查是负载均衡器的工作。",
+    "oncall_runbook_no_money": "资金不足：运行手册需要 ${cost}。",
+    "oncall_runbook_on": "运行手册：自动重启 · 已启用",
+    "oncall_runbook_name": "运行手册：自动重启",
+    "oncall_fixed_runbook": "运行手册用时 {s} 秒修复。",
 };

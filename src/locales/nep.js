@@ -1033,4 +1033,11 @@ export const NE_TRANSLATIONS = {
     "oncall_repair_no_money": "पैसा पुगेन: अहिले मर्मत गर्न ${cost} लाग्छ।",
     "oncall_late_title": "ग्राहकले पहिले भेट्टाए",
     "oncall_late_body": "{s}s ढिलो थाहा भयो। Monitoring ले तपाईंलाई चेतावनीमै पेज गर्छ।",
+    "oncall_runbook_buy": "रनबुक: अटो-रिस्टार्ट · ${cost}",
+    "oncall_runbook_hint": "मेमोरी लिक भएको नोड {pct}% क्षमतामा आफैं रिस्टार्ट हुन्छ।",
+    "oncall_runbook_no_lb": "लोड ब्यालेन्सर चाहिन्छ। हेल्थ चेक लोड ब्यालेन्सरको काम हो।",
+    "oncall_runbook_no_money": "पैसा पुगेन: रनबुकको मूल्य ${cost} हो।",
+    "oncall_runbook_on": "रनबुक: अटो-रिस्टार्ट · चालु",
+    "oncall_runbook_name": "रनबुक: अटो-रिस्टार्ट",
+    "oncall_fixed_runbook": "रनबुकले {s}s मा ठीक गर्‍यो।",
 };

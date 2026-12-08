@@ -830,6 +830,64 @@ body.event-active {
   text-shadow: 0 1px 2px #000;
 }
 
+/* The Auto-restart runbook (B11): one small control at the foot of the stack,
+   once the first leak page has reached the player. Its button is the cards'
+   44px .oc-btn; the line under it is the reason it is disabled (.oc-blocked,
+   red) or what it does. Bought (.oc-owned), the button and that line fold
+   away and a one-line "on" note shows instead; classes do the hiding,
+   because .oc-btn sets its own display and would beat a [hidden]. */
+.oc-runbook {
+  pointer-events: auto;
+  padding: 0.5rem;
+  background: rgba(15, 23, 42, 0.9);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  border-radius: 0.75rem;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  color: #e5e7eb;
+}
+
+.oc-runbook .oc-runbook-buy {
+  width: 100%;
+}
+
+.oc-runbook-note {
+  margin: 0.375rem 0 0;
+  font-size: 0.7rem;
+  line-height: 1.3;
+  color: #9ca3af;
+}
+
+.oc-runbook-note.oc-blocked {
+  color: #fca5a5;
+}
+
+.oc-runbook-on {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #67e8f9;
+}
+
+.oc-runbook-on .oc-icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  color: #67e8f9;
+}
+
+.oc-runbook.oc-owned {
+  padding: 0.375rem 0.625rem;
+}
+
+.oc-runbook.oc-owned .oc-runbook-buy,
+.oc-runbook.oc-owned .oc-runbook-note,
+.oc-runbook:not(.oc-owned) .oc-runbook-on {
+  display: none;
+}
+
 /* Phone: above the toolbar's band, right-aligned, never taller than the room
    between that band and the HUD tabs (it scrolls inside itself past that). */
 .oncall-stack.oc-compact {

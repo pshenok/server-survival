@@ -1034,4 +1034,11 @@ export const EN_TRANSLATIONS = {
     "oncall_repair_no_money": "Not enough money: Repair now costs ${cost}.",
     "oncall_late_title": "Customers found it first",
     "oncall_late_body": "Detected {s}s late. Monitoring pages you at the warning.",
+    "oncall_runbook_buy": "Runbook: Auto-restart · ${cost}",
+    "oncall_runbook_hint": "A leaking node restarts itself at {pct}% capacity.",
+    "oncall_runbook_no_lb": "Needs a Load Balancer. Health checks are the load balancer's job.",
+    "oncall_runbook_no_money": "Not enough money: the runbook costs ${cost}.",
+    "oncall_runbook_on": "Runbook: Auto-restart · on",
+    "oncall_runbook_name": "Runbook: Auto-restart",
+    "oncall_fixed_runbook": "Fixed by the runbook in {s}s.",
 };

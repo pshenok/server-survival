@@ -136,7 +136,9 @@ export const STATE = {
         nextPageAt: 0,
         pages: [],
         seq: 0,
-        stats: { opened: 0, fixed: 0, fixSecTotal: 0, crashes: 0 },
+        stats: { opened: 0, fixed: 0, fixSecTotal: 0, crashes: 0, runbookFixes: 0 },
+        runbook: false, // the Auto-restart runbook is bought (B11)
+        runbookOffered: false, // its control is in the on-call stack
     },
 
     // AI Wave session counters (#87), the resilience-counter precedent:

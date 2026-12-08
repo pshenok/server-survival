@@ -1033,4 +1033,11 @@ export const FR_TRANSLATIONS = {
     "oncall_repair_no_money": "Pas assez d'argent : réparer maintenant coûte ${cost}.",
     "oncall_late_title": "Les clients l'ont vu en premier",
     "oncall_late_body": "Détecté avec {s} s de retard. Le Monitoring vous alerte dès l'avertissement.",
+    "oncall_runbook_buy": "Runbook : redémarrage auto · ${cost}",
+    "oncall_runbook_hint": "Un nœud qui fuit redémarre tout seul à {pct} % de sa capacité.",
+    "oncall_runbook_no_lb": "Il faut un répartiteur de charge. Les health checks, c'est son travail.",
+    "oncall_runbook_no_money": "Pas assez d'argent : le runbook coûte ${cost}.",
+    "oncall_runbook_on": "Runbook : redémarrage auto · actif",
+    "oncall_runbook_name": "Runbook : redémarrage auto",
+    "oncall_fixed_runbook": "Réglé par le runbook en {s} s.",
 };

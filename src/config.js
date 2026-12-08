@@ -889,6 +889,19 @@ export const CONFIG = {
       oomSec: 8, // OOM crash: offline, everything on it fails
       restartSec: 6, // Restart: offline this long (one instance at a time on a fleet)
     },
+    // THE AUTO-RESTART RUNBOOK (phase B unit 11): a one-off purchase in On
+    // Call, offered in the on-call stack once the first leak page reaches the
+    // player. Buying it needs a node of `needsType` on the board (health
+    // checks are the load balancer's job). Once bought, a leaking node
+    // restarts itself (the Restart button's own restart) when its capacity
+    // has fallen to `triggerFactor`, and `mixShift` multiplies the weights of
+    // `mix` above: with the shipped 1:1, Node down gets two slots in three.
+    runbook: {
+      cost: 200,
+      needsType: "alb",
+      triggerFactor: 0.5,
+      mixShift: { leak: 1, down: 2 },
+    },
   },
   survival: {
     startBudget: 500,

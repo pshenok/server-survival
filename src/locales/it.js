@@ -1033,4 +1033,11 @@ export const IT_TRANSLATIONS = {
     "oncall_repair_no_money": "Soldi insufficienti: riparare ora costa ${cost}.",
     "oncall_late_title": "I clienti se ne sono accorti per primi",
     "oncall_late_body": "Rilevato con {s}s di ritardo. Il Monitoring ti avvisa già durante l'allerta.",
+    "oncall_runbook_buy": "Runbook: riavvio automatico · ${cost}",
+    "oncall_runbook_hint": "Un nodo con perdita di memoria si riavvia da solo al {pct}% della capacità.",
+    "oncall_runbook_no_lb": "Serve un Load Balancer. I controlli di salute sono compito suo.",
+    "oncall_runbook_no_money": "Soldi insufficienti: il runbook costa ${cost}.",
+    "oncall_runbook_on": "Runbook: riavvio automatico · attivo",
+    "oncall_runbook_name": "Runbook: riavvio automatico",
+    "oncall_fixed_runbook": "Risolto dal runbook in {s}s.",
 };
