@@ -397,6 +397,11 @@
     </div>
 
     <div id="hudRight" class="hud-col hud-col-right">
+      <!-- On Call (v3.2): the open pages as cards, filled by
+           src/ui/oncall-ui.js only while the pager is on. Top of the right
+           column on a desktop; on a phone it moves above the toolbar and the
+           cards fold to chips. Empty and hidden in every other game. -->
+      <div id="oncall-stack" class="oncall-stack" role="region" hidden></div>
       <!-- Score Details Panel (Top Right) -->
       <div id="detailsPanel" class="glass-panel rounded-xl p-4 w-60 pointer-events-auto">
         <h3 data-i18n="traffic_score_details" class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2 border-b border-gray-700 pb-1">

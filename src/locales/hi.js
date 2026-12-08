@@ -1042,4 +1042,20 @@ export const HI_TRANSLATIONS = {
     "scoreboard_col_date": "तारीख",
     "scoreboard_clear": "स्कोरबोर्ड साफ़ करें",
     "scoreboard_clear_confirm": "इस डिवाइस पर सहेजे सभी स्कोर मिटा दें?",
+
+    // ===== On Call (v3.2): the page cards (src/ui/oncall-ui.js) =====
+    "oncall_stack_label": "ऑन-कॉल पेज",
+    "oncall_leak_title": "पेज · मेमोरी लीक",
+    "oncall_leak_warning": "{type} में मेमोरी लीक है, पर क्षमता अभी पूरी है। {s}s में विफलताएँ शुरू होंगी।",
+    "oncall_leak_failing": "{type} की क्षमता {pct}% है और गिर रही है।",
+    "oncall_leak_crashed": "{type} की मेमोरी खत्म हो गई और वह बंद है। {s}s में लौटेगा, लीक बना रहेगा।",
+    "oncall_leak_rolling": "{type}: रोलिंग रीस्टार्ट, इंस्टेंस {i} / {n}।",
+    "oncall_leak_restarting": "{type} रीस्टार्ट हो रहा है, {s}s और ऑफ़लाइन।",
+    "oncall_restart_rolling": "रीस्टार्ट · रोलिंग",
+    "oncall_restart_offline": "रीस्टार्ट · {s}s ऑफ़लाइन",
+    "oncall_replace": "बदलें · ${cost}",
+    "oncall_replace_no_money": "पैसे कम हैं: बदलने में ${cost} लगेंगे।",
+    "oncall_fixed": "{s}s में ठीक हुआ।",
+    "oncall_more": "+{n} और पेज",
+    "oncall_show_node": "बोर्ड पर {type} दिखाएँ",
 };

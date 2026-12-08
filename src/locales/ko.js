@@ -1007,4 +1007,20 @@ export const KO_TRANSLATIONS = {
     "scoreboard_col_date": "날짜",
     "scoreboard_clear": "점수판 지우기",
     "scoreboard_clear_confirm": "이 기기에 저장된 점수를 모두 지울까요?",
+
+    // ===== On Call (v3.2): the page cards (src/ui/oncall-ui.js) =====
+    "oncall_stack_label": "온콜 호출",
+    "oncall_leak_title": "호출 · 메모리 누수",
+    "oncall_leak_warning": "{type}에서 메모리가 새고 있지만 아직 용량은 그대로입니다. {s}초 뒤 실패가 시작됩니다.",
+    "oncall_leak_failing": "{type} 용량이 {pct}%이며 계속 떨어지고 있습니다.",
+    "oncall_leak_crashed": "{type}의 메모리가 바닥나 다운되었습니다. {s}초 뒤 돌아오지만 누수는 그대로입니다.",
+    "oncall_leak_rolling": "{type}: 롤링 재시작, 인스턴스 {i}/{n}.",
+    "oncall_leak_restarting": "{type} 재시작 중, {s}초 더 오프라인입니다.",
+    "oncall_restart_rolling": "재시작 · 롤링",
+    "oncall_restart_offline": "재시작 · {s}초 오프라인",
+    "oncall_replace": "교체 · ${cost}",
+    "oncall_replace_no_money": "돈이 부족합니다: 교체 비용 ${cost}.",
+    "oncall_fixed": "{s}초 만에 해결.",
+    "oncall_more": "호출 {n}개 더",
+    "oncall_show_node": "보드에서 {type} 보기",
 };

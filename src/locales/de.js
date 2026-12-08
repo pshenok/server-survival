@@ -1007,4 +1007,20 @@ export const DE_TRANSLATIONS = {
     "scoreboard_col_date": "Datum",
     "scoreboard_clear": "Bestenliste löschen",
     "scoreboard_clear_confirm": "Alle auf diesem Gerät gespeicherten Ergebnisse löschen?",
+
+    // ===== On Call (v3.2): the page cards (src/ui/oncall-ui.js) =====
+    "oncall_stack_label": "On-Call-Pages",
+    "oncall_leak_title": "PAGE · Speicherleck",
+    "oncall_leak_warning": "{type} hat ein Speicherleck, läuft aber noch mit voller Kapazität. Ausfälle beginnen in {s}s.",
+    "oncall_leak_failing": "{type} ist bei {pct}% Kapazität und fällt weiter.",
+    "oncall_leak_crashed": "{type} hat keinen Speicher mehr und ist ausgefallen. Zurück in {s}s, das Leck bleibt.",
+    "oncall_leak_rolling": "{type}: rollender Neustart, Instanz {i} von {n}.",
+    "oncall_leak_restarting": "{type} startet neu, noch {s}s offline.",
+    "oncall_restart_rolling": "Neustart · rollend",
+    "oncall_restart_offline": "Neustart · {s}s offline",
+    "oncall_replace": "Ersetzen · ${cost}",
+    "oncall_replace_no_money": "Nicht genug Geld: Ersetzen kostet ${cost}.",
+    "oncall_fixed": "Behoben in {s}s.",
+    "oncall_more": "+{n} weitere Pages",
+    "oncall_show_node": "{type} auf dem Spielfeld zeigen",
 };

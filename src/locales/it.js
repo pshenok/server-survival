@@ -1007,4 +1007,20 @@ export const IT_TRANSLATIONS = {
     "scoreboard_col_date": "Data",
     "scoreboard_clear": "Cancella classifica",
     "scoreboard_clear_confirm": "Cancellare tutti i punteggi salvati su questo dispositivo?",
+
+    // ===== On Call (v3.2): the page cards (src/ui/oncall-ui.js) =====
+    "oncall_stack_label": "Avvisi di reperibilità",
+    "oncall_leak_title": "AVVISO · Perdita di memoria",
+    "oncall_leak_warning": "{type} perde memoria ma è ancora a piena capacità. Inizia a fallire tra {s}s.",
+    "oncall_leak_failing": "{type} è al {pct}% della capacità e continua a scendere.",
+    "oncall_leak_crashed": "{type} ha esaurito la memoria ed è giù. Torna tra {s}s, ancora con la perdita.",
+    "oncall_leak_rolling": "{type}: riavvio graduale, istanza {i} di {n}.",
+    "oncall_leak_restarting": "{type} si sta riavviando, offline ancora per {s}s.",
+    "oncall_restart_rolling": "Riavvia · graduale",
+    "oncall_restart_offline": "Riavvia · {s}s offline",
+    "oncall_replace": "Sostituisci · ${cost}",
+    "oncall_replace_no_money": "Soldi insufficienti: sostituire costa ${cost}.",
+    "oncall_fixed": "Risolto in {s}s.",
+    "oncall_more": "+{n} altri avvisi",
+    "oncall_show_node": "Mostra {type} sul tabellone",
 };

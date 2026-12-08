@@ -1008,4 +1008,20 @@ export const EN_TRANSLATIONS = {
     "scoreboard_col_date": "Date",
     "scoreboard_clear": "Clear scoreboard",
     "scoreboard_clear_confirm": "Clear all saved scores on this device?",
+
+    // ===== On Call (v3.2): the page cards (src/ui/oncall-ui.js) =====
+    "oncall_stack_label": "On-call pages",
+    "oncall_leak_title": "PAGE · Memory leak",
+    "oncall_leak_warning": "{type} is leaking memory but still at full capacity. It starts failing in {s}s.",
+    "oncall_leak_failing": "{type} is at {pct}% capacity and falling.",
+    "oncall_leak_crashed": "{type} ran out of memory and is down. Back in {s}s, still leaking.",
+    "oncall_leak_rolling": "{type}: rolling restart, instance {i} of {n}.",
+    "oncall_leak_restarting": "{type} is restarting, offline for {s}s more.",
+    "oncall_restart_rolling": "Restart · rolling",
+    "oncall_restart_offline": "Restart · {s}s offline",
+    "oncall_replace": "Replace · ${cost}",
+    "oncall_replace_no_money": "Not enough money: Replace costs ${cost}.",
+    "oncall_fixed": "Fixed in {s}s.",
+    "oncall_more": "+{n} more pages",
+    "oncall_show_node": "Show {type} on the board",
 };

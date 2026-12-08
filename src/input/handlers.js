@@ -181,6 +181,38 @@ function panCameraScreen(rightUnits, upUnits) {
     }
 }
 
+// Slide the view so the ground point (x, z) moves `share` of the way to the
+// middle of the screen (1 = all the way). Built on panCameraScreen, so it is
+// a pan and nothing else: zoom and rotation stay as the player left them. The
+// on-call cards (src/ui/oncall-ui.js) ease toward a paged node with it, a
+// share per frame. Returns the ground distance still left to go.
+function panCameraToward(x, z, share = 1) {
+    const cx = isIsometric ? cameraTarget.x : camera.position.x;
+    const cz = isIsometric ? cameraTarget.z : camera.position.z;
+    const dx = (x - cx) * share;
+    const dz = (z - cz) * share;
+    // panCameraScreen's basis is orthonormal on the ground, so the screen
+    // components of (dx, dz) are its dot products with each axis.
+    let right;
+    let up;
+    if (isIsometric) {
+        const cos = Math.cos(cameraAzimuth);
+        const sin = Math.sin(cameraAzimuth);
+        right = sin * dx - cos * dz;
+        up = -cos * dx - sin * dz;
+    } else {
+        const delta = topDownSpin();
+        const cos = Math.cos(delta);
+        const sin = Math.sin(delta);
+        right = cos * dx - sin * dz;
+        up = -sin * dx - cos * dz;
+    }
+    panCameraScreen(right, up);
+    const nx = isIsometric ? cameraTarget.x : camera.position.x;
+    const nz = isIsometric ? cameraTarget.z : camera.position.z;
+    return Math.hypot(x - nx, z - nz);
+}
+
 // A screen-space drag delta (pixels) to a camera pan. Shared by the mouse
 // pan-drag and the two-finger touch pan (#12) — both just measure how far a
 // pointer moved between frames and hand the pixels here.
@@ -1432,6 +1464,7 @@ export {
     lastPointerPos,
     orbitCamera,
     panCameraScreen,
+    panCameraToward,
     resetCamera,
     toggleView,
     TOOL_KEYS,

@@ -1007,4 +1007,20 @@ export const RU_TRANSLATIONS = {
     "scoreboard_col_date": "Дата",
     "scoreboard_clear": "Очистить таблицу",
     "scoreboard_clear_confirm": "Удалить все сохранённые результаты на этом устройстве?",
+
+    // ===== On Call (v3.2): the page cards (src/ui/oncall-ui.js) =====
+    "oncall_stack_label": "Вызовы дежурного",
+    "oncall_leak_title": "ВЫЗОВ · Утечка памяти",
+    "oncall_leak_warning": "{type}: утечка памяти, но мощность пока полная. Сбои начнутся через {s} с.",
+    "oncall_leak_failing": "{type}: {pct}% мощности, и она падает.",
+    "oncall_leak_crashed": "{type}: память кончилась, узел лежит. Вернётся через {s} с, утечка останется.",
+    "oncall_leak_rolling": "{type}: поэтапный перезапуск, экземпляр {i} из {n}.",
+    "oncall_leak_restarting": "{type} перезапускается, офлайн ещё {s} с.",
+    "oncall_restart_rolling": "Перезапуск · поэтапно",
+    "oncall_restart_offline": "Перезапуск · {s} с офлайн",
+    "oncall_replace": "Заменить · ${cost}",
+    "oncall_replace_no_money": "Не хватает денег: замена стоит ${cost}.",
+    "oncall_fixed": "Исправлено за {s} с.",
+    "oncall_more": "Ещё вызовов: {n}",
+    "oncall_show_node": "Показать {type} на поле",
 };

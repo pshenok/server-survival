@@ -54,9 +54,9 @@
 // inventing its own counter.
 //
 // The On Call pager (src/sim/pager.js, phase A unit 5) is ticked where
-// animate() ticks it, after the random events. It is OFF in the game until
-// its UI lands (CONFIG.pager.enabled), so a run follows the game unless it
-// says otherwise: `pager: true` turns it on for that run only (after the
+// animate() ticks it, after the random events. It is OFF in the game for
+// players (CONFIG.pager.enabled; only the ?oncall=1 preview switch turns it
+// on in a browser tab), so a run follows the game unless it says otherwise: `pager: true` turns it on for that run only (after the
 // reset, through STATE.pager.enabled), `pager: false` forces it off, and
 // leaving it out keeps whatever the game's reset chose. Two players ship
 // here: IdleBot, who never touches the board, and PagerBot, who answers

@@ -24,6 +24,8 @@ This project uses vanilla JavaScript, HTML, and CSS with Three.js. No build step
 1.  Serve the folder — `python3 -m http.server 8000` — and open `http://localhost:8000`.
 
     **Not `file://`.** The game is native ES modules, and browsers fetch module scripts in CORS mode, so a `file://` origin is blocked outright. Double-clicking `index.html` gives you the UI shell over an empty canvas, which looks exactly like a broken checkout. It is not; it was loaded wrong.
+
+    To try the On Call pager before it ships, open `http://localhost:8000/?oncall=1` and start Survival: pages and their cards arrive from 3:00 in that tab only (read once at load, never saved); campaign, sandbox and a tab without it play as before.
 2.  Make changes in the `src/` directory or `game.js`.
 3.  Reload the browser to see your changes.
 
@@ -34,7 +36,7 @@ This project uses vanilla JavaScript, HTML, and CSS with Three.js. No build step
 *   `src/`: Modularized code.
     *   `entities/`: Game entities like `Service` and `Request`.
     *   `services/`: Systems like `SoundService`.
-    *   `ui/`: DOM and in-scene UI, such as the failure badges and the node labels.
+    *   `ui/`: DOM and in-scene UI, such as the failure badges, the node labels and the on-call page cards.
     *   `config.js`: Game configuration constants.
     *   `state.js`: Global game state.
 

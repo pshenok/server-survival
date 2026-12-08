@@ -1007,4 +1007,20 @@ export const PT_BR_TRANSLATIONS = {
     "scoreboard_col_date": "Data",
     "scoreboard_clear": "Limpar placar",
     "scoreboard_clear_confirm": "Apagar todas as pontuações salvas neste dispositivo?",
+
+    // ===== On Call (v3.2): the page cards (src/ui/oncall-ui.js) =====
+    "oncall_stack_label": "Alertas de plantão",
+    "oncall_leak_title": "ALERTA · Vazamento de memória",
+    "oncall_leak_warning": "{type} está vazando memória, mas ainda com capacidade total. Começa a falhar em {s}s.",
+    "oncall_leak_failing": "{type} está com {pct}% da capacidade e caindo.",
+    "oncall_leak_crashed": "{type} ficou sem memória e caiu. Volta em {s}s, ainda vazando.",
+    "oncall_leak_rolling": "{type}: reinício gradual, instância {i} de {n}.",
+    "oncall_leak_restarting": "{type} está reiniciando, offline por mais {s}s.",
+    "oncall_restart_rolling": "Reiniciar · gradual",
+    "oncall_restart_offline": "Reiniciar · {s}s offline",
+    "oncall_replace": "Substituir · ${cost}",
+    "oncall_replace_no_money": "Dinheiro insuficiente: substituir custa ${cost}.",
+    "oncall_fixed": "Resolvido em {s}s.",
+    "oncall_more": "+{n} alertas",
+    "oncall_show_node": "Mostrar {type} no tabuleiro",
 };

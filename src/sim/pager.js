@@ -3,9 +3,16 @@
 // The rule of the release: the board fails a little before it fails a lot,
 // and anything that breaks stays broken until you act. This file is the
 // "stays broken" half. It schedules pages; this unit has one kind, the
-// MEMORY LEAK, on Compute and Container nodes. There is no UI yet: the fixes
-// are the plain functions restartNode() and replaceNode(), which a bot (the
-// headless harness's PagerBot) or, from phase B, a page card calls.
+// MEMORY LEAK, on Compute and Container nodes. The fixes are the plain
+// functions restartNode() and replaceNode(), which a bot (the headless
+// harness's PagerBot) or a page card (src/ui/oncall-ui.js, phase B) calls.
+//
+// OFF FOR PLAYERS (CONFIG.pager.enabled stays false) until On Call ships.
+// The one way in is the PREVIEW SWITCH: `?oncall=1` in the page URL turns the
+// pager on for SURVIVAL runs in that tab. It is read once, when this module
+// loads (boot), and never persisted; resetPager() folds it in. Campaign and
+// sandbox never page, whatever the URL: resetPager() leaves the pager off
+// outside survival, and updatePager() checks the mode again every frame.
 //
 // A leak page, in game seconds (CONFIG.pager.leak):
 //
@@ -60,7 +67,10 @@
 //
 // State: STATE.pager (plain data, so a save stays serializable; resetPager()
 // rebuilds it on resetGame and on loadGameState) and service.page, the open
-// page of that node or null. One page per node, never two.
+// page of that node or null. One page per node, never two. A page that
+// closes keeps a note of how (page.closed: "restart", "replace", or "dropped"
+// when its node was demolished) and when (page.closedAt), so the card that
+// showed it can say "Fixed in 12s" after it has left STATE.pager.pages.
 //
 // Randomness: the schedule draws Math.random exactly twice per slot (which
 // node, then the gap to the next slot; only the gap when no node qualifies),
@@ -77,6 +87,31 @@ import { initBreaker } from "./circuit-breaker.js";
 
 const LEAK = "leak";
 
+/** Whether a page URL's query string carries the preview switch, ?oncall=1. */
+function readOnCallSwitch(search) {
+    try {
+        return new URLSearchParams(search || "").get("oncall") === "1";
+    } catch {
+        return false;
+    }
+}
+
+// The preview switch, read once at boot (see the header).
+let onCallPreview = readOnCallSwitch(globalThis.location?.search);
+
+/** The preview switch as read at boot. */
+function isOnCallPreview() {
+    return onCallPreview;
+}
+
+/**
+ * Set the preview switch for this tab. Boot reads the URL by itself; this is
+ * for tests. Like the URL, it takes effect at the next run (resetPager).
+ */
+function setOnCallPreview(on) {
+    onCallPreview = !!on;
+}
+
 function freshStats() {
     return { opened: 0, fixed: 0, fixSecTotal: 0, crashes: 0 };
 }
@@ -87,13 +122,15 @@ function freshStats() {
  * it is restored): a loaded run's next page comes minIntervalSec after the
  * load, not at once. A save holds no live pages yet (unit 11 of the plan
  * adds that), so loading clears them, like the rolling metrics windows.
+ * On when CONFIG.pager.enabled or the preview switch says so, and then only
+ * in a survival run (both callers set STATE.gameMode first).
  */
 function resetPager() {
     const cfg = CONFIG.pager;
     const now = STATE.elapsedGameTime || 0;
     for (const s of STATE.services) s.page = null;
     STATE.pager = {
-        enabled: !!cfg?.enabled,
+        enabled: (!!cfg?.enabled || onCallPreview) && STATE.gameMode === "survival",
         nextPageAt: now >= cfg.unlockSec ? now + cfg.minIntervalSec : cfg.unlockSec,
         pages: [],
         seq: 0,
@@ -107,6 +144,17 @@ function serviceById(id) {
 
 function isFleet(service) {
     return !!service.asgEnabled && (service.instances || 1) >= 2;
+}
+
+/**
+ * Whether Restart would roll on this node right now: an ASG fleet of 2+ ready
+ * instances, and not mid-crash (a crashed node is already down, so its
+ * restart is the plain offline one). restartNode() decides with this, and the
+ * page card labels its Restart button with it, so the label is the truth.
+ */
+function restartRolls(service) {
+    const page = service?.page;
+    return !!page && page.phase !== "crashed" && isFleet(service);
 }
 
 /**
@@ -212,6 +260,8 @@ function closePage(page, service, how) {
     const pager = STATE.pager;
     pager.pages = pager.pages.filter((p) => p !== page);
     page.offline = false;
+    page.closed = how || "dropped";
+    page.closedAt = STATE.elapsedGameTime || 0;
     if (service && service.page === page) service.page = null;
     if (how) {
         pager.stats.fixed++;
@@ -304,7 +354,7 @@ function updatePager(dt) {
 function restartNode(service) {
     const page = service?.page;
     if (!page || page.kind !== LEAK || page.phase === "restarting") return false;
-    const rolling = page.phase !== "crashed" && isFleet(service);
+    const rolling = restartRolls(service);
     page.frozenFactor = page.phase === "failing" ? page.factor : 1;
     page.phase = "restarting";
     page.left = CONFIG.pager.leak.restartSec;
@@ -348,11 +398,15 @@ function replaceNode(service) {
 }
 
 export {
+    isOnCallPreview,
     openLeakPage,
     pagerCapacityUnits,
+    readOnCallSwitch,
     replaceCost,
     replaceNode,
     resetPager,
     restartNode,
+    restartRolls,
+    setOnCallPreview,
     updatePager,
 };

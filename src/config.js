@@ -838,15 +838,16 @@ export const CONFIG = {
     maxRetries: 1, // hard cap — one retry, never a storm
     retryBackoffSec: 0.3, // backoff before the retry flies to the peer
   },
-  // The On Call pager (v3.2, phase A unit 5): SURVIVAL ONLY, and OFF until
-  // its UI lands (phase B). The mechanism is src/sim/pager.js; every number
-  // here is in seconds of GAME time and is a target the bot runs will tune
-  // (tests/sim/pager.test.mjs holds the go/no-go measurement).
+  // The On Call pager (v3.2, phase A unit 5): SURVIVAL ONLY, and OFF for
+  // players until On Call ships. The mechanism is src/sim/pager.js, the page
+  // cards src/ui/oncall-ui.js; every number here is in seconds of GAME time
+  // and is a target the bot runs will tune (tests/sim/pager.test.mjs holds the
+  // go/no-go measurement).
   //
   // `enabled` is read once per run, by resetPager(), into STATE.pager.enabled:
-  // the headless harness turns it on per run without touching this block. It
-  // stays false while no player can see a page: a leak nobody is told about,
-  // with no button to fix it, would only look like a board dying for nothing.
+  // the headless harness turns it on per run without touching this block, and
+  // the ?oncall=1 preview switch (read once at boot) turns it on for survival
+  // runs in that tab. It stays false here: Classic Survival plays as before.
   pager: {
     enabled: false,
     unlockSec: 180, // the first page arrives at 3:00

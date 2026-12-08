@@ -1007,4 +1007,20 @@ export const ZH_TRANSLATIONS = {
     "scoreboard_col_date": "日期",
     "scoreboard_clear": "清空排行榜",
     "scoreboard_clear_confirm": "清除此设备上保存的所有成绩？",
+
+    // ===== On Call (v3.2): the page cards (src/ui/oncall-ui.js) =====
+    "oncall_stack_label": "值班告警",
+    "oncall_leak_title": "告警 · 内存泄漏",
+    "oncall_leak_warning": "{type} 正在泄漏内存，但容量仍是满的。{s} 秒后开始出错。",
+    "oncall_leak_failing": "{type} 的容量只剩 {pct}%，还在下降。",
+    "oncall_leak_crashed": "{type} 内存耗尽，已宕机。{s} 秒后恢复，但泄漏仍在。",
+    "oncall_leak_rolling": "{type}：滚动重启，第 {i}/{n} 个实例。",
+    "oncall_leak_restarting": "{type} 正在重启，还要离线 {s} 秒。",
+    "oncall_restart_rolling": "重启 · 滚动",
+    "oncall_restart_offline": "重启 · 离线 {s} 秒",
+    "oncall_replace": "替换 · ${cost}",
+    "oncall_replace_no_money": "资金不足：替换需要 ${cost}。",
+    "oncall_fixed": "用时 {s} 秒修复。",
+    "oncall_more": "还有 {n} 条告警",
+    "oncall_show_node": "在面板上显示 {type}",
 };
