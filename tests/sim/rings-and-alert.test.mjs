@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { STATE, CONFIG, resetWorld, place, connect } from "../helpers/sim-world.mjs";
 import { metricsTick, resetMetrics } from "../../src/core/metrics.js";
-import { calculateFailChanceBasedOnLoad } from "../../src/core/actions.js";
+import { calculateFailChanceBasedOnLoad, kneeFailChance } from "../../src/core/actions.js";
 import { sweepAt } from "../helpers/reference-board.mjs";
 
 beforeEach(() => {
@@ -44,13 +44,19 @@ describe("the load ring is calibrated to capacity (#74)", () => {
     // curve begins dropping above totalLoad 0.5 and the knee (step 4) begins
     // at 90% of capacity; the alert must land BEFORE the ring goes red, and
     // the ring must go red no later than the first drop.
-    const { alertUtil, ringRed, ringOrange, ringYellow } = CONFIG.load;
+    const { alertUtil, ringRed, ringOrange, ringYellow, failureOnsetUtil } = CONFIG.load;
     expect(alertUtil).toBeLessThan(ringRed);
     expect(ringYellow).toBeLessThan(ringOrange);
     expect(ringOrange).toBeLessThan(ringRed);
     // Red is at or before the point the shipped curve starts failing (0.5).
     expect(ringRed).toBeLessThanOrEqual(0.5);
     expect(calculateFailChanceBasedOnLoad(ringRed)).toBe(0);
+    // ...and it IS the point survival's knee starts failing (step 4). The
+    // knee's onset is in utilization (smoothedLoad x 2), the ring's in
+    // smoothedLoad: the same point on two scales.
+    expect(failureOnsetUtil / 2).toBe(ringRed);
+    expect(kneeFailChance(ringRed * 2)).toBe(0);
+    expect(kneeFailChance(ringRed * 2 + 0.01)).toBeGreaterThan(0);
   });
 
   it("red means at capacity, not 160% of it", () => {
@@ -105,6 +111,7 @@ describe("the Monitoring alert arrives before the failures (#74)", () => {
 
     let alertAt = null;
     let firstFailChanceAt = null;
+    let firstKneeAt = null; // survival's curve since step 4
     let load = 0.2;
     for (let t = 0; t < 60; t += 0.5) {
       load += 0.01; // a slow, steady climb through the thresholds
@@ -120,13 +127,19 @@ describe("the Monitoring alert arrives before the failures (#74)", () => {
       if (firstFailChanceAt === null && calculateFailChanceBasedOnLoad(load) > 0) {
         firstFailChanceAt = load;
       }
+      if (firstKneeAt === null && kneeFailChance(load * 2) > 0) {
+        firstKneeAt = load;
+      }
     }
     console.log(
-      `alert fired at load ${alertAt}, failures would begin at ${firstFailChanceAt}`
+      `alert fired at load ${alertAt}, failures would begin at ${firstFailChanceAt}` +
+        ` (shipped curve) / ${firstKneeAt} (survival knee)`
     );
     expect(alertAt).not.toBeNull();
     expect(firstFailChanceAt).not.toBeNull();
+    expect(firstKneeAt).not.toBeNull();
     expect(alertAt).toBeLessThan(firstFailChanceAt);
+    expect(alertAt).toBeLessThan(firstKneeAt);
   });
 
   it("the panel's red tint and the alert agree on what hot means", async () => {

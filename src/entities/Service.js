@@ -5,10 +5,12 @@ import { i18n } from "../i18n.js";
 // hoisted function declarations / top-level consts, only dereferenced at
 // runtime — long after all modules have finished evaluating.
 import {
+  KNEE_EXEMPT_TYPES,
   calculateFailChanceBasedOnLoad,
   failOrPark,
   flashMoney,
   getUpkeepMultiplier,
+  kneeFailChance,
   notifySilentFail,
   removeRequest,
   updateScore,
@@ -718,7 +720,18 @@ export class Service {
       if (job.timer >= processingTime) {
         this.processing.splice(i, 1);
 
-        const failChance = calculateFailChanceBasedOnLoad(this.totalLoad);
+        // Which curve this node rolls against (#74 step 4). A SWITCH, never a
+        // gate: survival gets the knee on the smoothed axis; campaign, sandbox
+        // and the queue-fed types keep the shipped curve on the instantaneous
+        // axis, byte for byte. Skipping the roll outside survival instead
+        // would make 16 of the 25 levels unlosable: they drive a node past
+        // totalLoad 0.5 on purpose (level 15's Compute "sits ~10% over its
+        // own throughput"), and this roll is what buries it.
+        const useKnee =
+          STATE.gameMode === "survival" && !KNEE_EXEMPT_TYPES.has(this.type);
+        const failChance = useKnee
+          ? kneeFailChance(this.smoothedLoad * 2)
+          : calculateFailChanceBasedOnLoad(this.totalLoad);
         // Increase fail chance when health is low
         const healthPenalty =
           this.health < (CONFIG.survival.degradation?.criticalHealth || 30)

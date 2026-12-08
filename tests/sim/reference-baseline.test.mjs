@@ -74,6 +74,10 @@ describe("reference board baseline (#74 step 0)", () => {
     );
     // On main the readable band spans less than 20% of the collapse load —
     // the target the knee design must beat.
+    //
+    // Step 4 (the knee) did NOT beat it, so this still holds: over 8 seeds
+    // the knee measured 0% against the shipped curve's 12.5% (the table and
+    // the reason, unbounded queues, are in failure-knee.test.mjs).
     expect(widthRps / collapseRps).toBeLessThan(0.2);
   });
 

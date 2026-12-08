@@ -122,6 +122,7 @@ The core experience - survive as long as possible against escalating traffic wit
 - **Traffic Shifts** - Traffic patterns change every 40 seconds
 - **DDoS Spikes** - 50% malicious traffic waves every 45 seconds
 - **Service Degradation** - Services lose health under load, require repairs
+- **Overload Starts Small** - A service starts dropping requests at 90% of its capacity, a few at first, rising to 1 in 5 at 120% and steeply past it. That is the moment its load ring turns red. Message Queues, Dead-Letter Queues, Streams, GPU Clusters and Inference Gateways keep their own overload rules, and Campaign and Sandbox keep the original curve, which drops nothing until a service is past its capacity
 - **Health bars, event indicator, finances panel, auto-repair toggle, game-over analysis**
 
 ### Campaign Mode

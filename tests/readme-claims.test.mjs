@@ -60,6 +60,21 @@ describe("the README's numbers are the game's numbers", () => {
         expect(Number(m[2]) / 100).toBeCloseTo(CONFIG.autoscaling.scaleInUtil, 10);
     });
 
+    it("describes survival's failure knee (#74 step 4)", () => {
+        const m = claim(
+            /starts dropping requests at (\d+)% of its capacity, a few at first, rising to 1 in (\d+) at (\d+)%/,
+            "the survival failure knee"
+        );
+        const { failureOnsetUtil, toeHeight, toeTopUtil, ringRed } = CONFIG.load;
+        expect(Number(m[1]) / 100).toBeCloseTo(failureOnsetUtil, 10);
+        expect(1 / Number(m[2])).toBeCloseTo(toeHeight, 10);
+        expect(Number(m[3]) / 100).toBeCloseTo(toeTopUtil, 10);
+        // "That is the moment its load ring turns red": ringRed is in
+        // smoothedLoad, where 0.5 is 100% of capacity.
+        expect(README).toMatch(/That is the moment its load ring turns red\./);
+        expect(ringRed * 2).toBeCloseTo(failureOnsetUtil, 10);
+    });
+
     it("describes what trips a circuit breaker", () => {
         const pct = num(/breaker \((\d+)% error rate/, "the circuit breaker");
         expect(pct / 100).toBeCloseTo(CONFIG.resilience.tripErrorRate, 10);

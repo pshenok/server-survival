@@ -249,6 +249,42 @@ Each step lands as its own PR with its own verification.
 - **Step 5 — ASG onto `smoothedLoad`.** Scale-out begins before util 0.90;
   ≤1 scaling action per 20 s at steady 5 rps.
 
+## Step 4 as built (v3.2 "On Call", 2026-12-08)
+
+Built exactly as sections 2-4 say: `kneeFailChance` and `KNEE_EXEMPT_TYPES`
+in `src/core/actions.js`, the switch in `Service.update`, the three constants
+in `CONFIG.load`. The tests are `tests/sim/failure-knee.test.mjs`. Measured on
+the v3.2 survival-run harness (real `resetGame`, the ramp, events, dt 0.1),
+idle reference board, 8 seeds, the shipped curve played in the same file:
+
+| | shipped curve | knee |
+|---|---|---|
+| time to death, median | 112.0 s | 89.8 s (**−19.8 %**) |
+| time to death, mean | 99.5 s | 88.5 s (−11.1 %) |
+| runway, first drop → rep 50, median | 33.4 s | 15.9 s |
+| band width / collapse RPS, 8-seed medians | 12.5 % | **0 %** |
+
+- **The stop-the-line gate passes, by 0.2 s**, and in the other direction
+  from the one this section feared: the knee makes Survival harder, not
+  easier. The shipped roll reads `totalLoad` after the finished job has left
+  `processing`, one job short, so on a capacity-4 Compute it is in effect
+  `util − 1.25` and drops nothing below 125 % of capacity. The knee reads the
+  full count: it starts at 90 % and is `util − 1.00` above its toe, 25 points
+  harsher there. The identity of section 2 holds for the two functions, not
+  for the two axes they are fed.
+- **Band width ≥ 20 % and runway ≥ 60 s are not met**, at the same 0 % the
+  parked attempt of 2026-08-11 (branch `feat/knee-step4-the-knee`) measured at
+  every onset from 0.90 to 1.25. Compute, DB, ALB and WAF have unbounded
+  queues, so a board is bistable in arrival rate: either the queue stays finite
+  and almost nothing drops, or it grows without limit and everything does. No
+  failure curve creates a stationary "fails a little" state. A bounded queue
+  is the lever.
+- Everything else on the step 4 list holds: the switch in both directions, the
+  identity above util 1.2 (exact, `===`), zero SQS losses at util 1.00, zero
+  breaker trips from util 0.95 to 1.20 with the curve's drop rate measured
+  through `Service.update`, the 20 rps leak battery, and all 25 level proofs
+  unchanged.
+
 ## The biggest surviving risk
 
 **The amendment may make the game too easy — #74 from the other side.** Every
