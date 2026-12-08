@@ -60,6 +60,13 @@
 // under it says what it does. Bought, it folds to a one-line "· on" note.
 // A leak the runbook restarted leaves with "Fixed by the runbook in {s}s".
 // It never pans the camera: it is the board's, not one node's.
+// Phase C unit 5: the runbook answers a leak at its alert, and only where
+// there is a spare (the line under the control says so: "Restarts a leaking
+// fleet at the alert, one instance at a time, when there is room for a
+// spare."). Where there is none (a lone node, a fleet at the ASG's cap, a
+// crashed node) it holds, and that page's card carries one more line over
+// its buttons, "Runbook held: no spare capacity. Your call.", until the
+// player's own restart starts or the page closes.
 //
 // CHIPS. On a phone-sized screen (under 768 px wide, or 500 px tall or less,
 // the phone HUD's own rule in style.css) the stack moves to the bottom right,
@@ -116,6 +123,7 @@ import {
     restartSurges,
     runbookBlocker,
     runbookCost,
+    runbookHeld,
     runbookOffered,
 } from "../sim/pager.js";
 
@@ -254,14 +262,17 @@ function setClasses(node, list) {
 
 /**
  * What a page's card says, in the current locale: { kind, phase, title,
- * type, headType, late, body } (and `pulled` on a Node down card: whether
- * its node has left rotation) and one entry per button of its kind, each
- * { label, disabled, reason } (KIND_UI): restart and replace on a leak card,
- * repairNow and repairSlow on a Node down card. `type` is the node's short
- * name; `headType` is what the chip shows beside the title ("" when the
- * title already names the node); `late` is the line over the body of a page
- * the customers found first (pageNotice), "" otherwise, and such a card's
- * title says so. Exported for tests; the card writes exactly these strings.
+ * type, headType, late, body, held } (and `pulled` on a Node down card:
+ * whether its node has left rotation) and one entry per button of its kind,
+ * each { label, disabled, reason } (KIND_UI): restart and replace on a leak
+ * card, repairNow and repairSlow on a Node down card. `type` is the node's
+ * short name; `headType` is what the chip shows beside the title ("" when
+ * the title already names the node); `late` is the line over the body of a
+ * page the customers found first (pageNotice), "" otherwise, and such a
+ * card's title says so; `held` is the line over the buttons of a leak the
+ * Auto-restart runbook held (phase C unit 5: no spare, the player's call)
+ * while it waits for the player, "" otherwise. Exported for tests; the card
+ * writes exactly these strings.
  */
 function pageCardModel(page, service) {
     if (page.kind === "down") return downCardModel(page, service);
@@ -310,6 +321,9 @@ function pageCardModel(page, service) {
     const broke = STATE.money < cost;
     const notice = pageNotice(page);
     const late = !!notice?.late;
+    // Held by the runbook, and still waiting for the player: once the
+    // player's own restart runs, the line has said what it had to.
+    const held = runbookHeld(page) && !restarting;
     return {
         kind: "leak",
         phase: page.phase,
@@ -318,6 +332,7 @@ function pageCardModel(page, service) {
         headType: type,
         late: late ? i18n.t("oncall_late_body", { s: notice.lateSec }) : "",
         body,
+        held: held ? i18n.t("oncall_runbook_held") : "",
         restart: {
             label: restartLabel,
             disabled: restarting,
@@ -361,6 +376,7 @@ function downCardModel(page, service) {
         headType: "",
         late: "", // heard at once, Monitoring or not: failing checks are loud
         body,
+        held: "", // the runbook leaves Node down to the player
         repairNow: {
             label: i18n.t("oncall_repair_now", { cost }),
             disabled: !useful || broke,
@@ -393,9 +409,7 @@ function downTitle(type, pulled) {
 function runbookModel() {
     if (!isLive() || !runbookOffered()) return null;
     const cost = runbookCost();
-    const hint = i18n.t("oncall_runbook_hint", {
-        pct: Math.round((CONFIG.pager.runbook?.triggerFactor ?? 0.5) * 100),
-    });
+    const hint = i18n.t("oncall_runbook_hint");
     const why = runbookBlocker();
     if (why === "owned") {
         return { owned: true, label: i18n.t("oncall_runbook_on"), disabled: true, note: hint, blocked: false };
@@ -446,6 +460,8 @@ function createCard(page) {
     const late = el("p", "oc-late");
     late.hidden = true;
     const body = el("p", "oc-body");
+    const held = el("p", "oc-held");
+    held.hidden = true;
     const actions = el("div", "oc-actions");
     const reason = el("p", "oc-reason");
     reason.hidden = true;
@@ -458,6 +474,7 @@ function createCard(page) {
         type,
         late,
         body,
+        held,
         reason,
         buttons: [],
         open: false,
@@ -484,7 +501,7 @@ function createCard(page) {
         rec[`${spec.key}Label`] = label;
         rec.buttons.push({ key: spec.key, el: btn, label });
     }
-    detail.append(late, body, actions, reason);
+    detail.append(late, body, held, actions, reason);
     root.append(head, detail);
 
     root.addEventListener("click", (e) => {
@@ -525,6 +542,8 @@ function writeOpenCard(rec, service, compact) {
     setAttr(rec.head, "title", i18n.t("oncall_show_node", { type: m.type }));
     setAttr(rec.head, "aria-expanded", String(!compact || rec.open));
     setText(rec.body, m.body);
+    setText(rec.held, m.held);
+    rec.held.hidden = !m.held;
     // A disabled button's tooltip is its reason when it has one; the reason
     // line under the buttons shows the first one.
     let reason = "";
@@ -553,6 +572,7 @@ function writeDoneCard(rec, compact) {
     setText(rec.title, pageTitle(page, service, rec.wasLate, rec.wasPulled));
     setText(rec.type, page.kind === "down" ? "" : shortName(service));
     rec.late.hidden = true;
+    rec.held.hidden = true;
     const fixedKey = page.closed === "runbook" ? "oncall_fixed_runbook" : "oncall_fixed";
     setText(rec.body, i18n.t(fixedKey, { s: fixSec }));
     for (const b of rec.buttons) b.el.disabled = true;

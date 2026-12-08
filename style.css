@@ -772,6 +772,17 @@ body.event-active {
   color: #fca5a5;
 }
 
+/* A leak the Auto-restart runbook held (phase C unit 5: no spare capacity,
+   the player's call): one line over the buttons, in the runbook's cyan. Like
+   .oc-late it sets no display, so its [hidden] attribute hides it. */
+.oc-held {
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #67e8f9;
+}
+
 /* A label stays on one line; when both do not fit side by side the second
    button wraps under the first and each takes the full width. */
 .oc-actions {

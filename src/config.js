@@ -898,14 +898,17 @@ export const CONFIG = {
     // THE AUTO-RESTART RUNBOOK (phase B unit 11): a one-off purchase in On
     // Call, offered in the on-call stack once the first leak page reaches the
     // player. Buying it needs a node of `needsType` on the board (health
-    // checks are the load balancer's job). Once bought, a leaking node
-    // restarts itself (the Restart button's own restart) when its capacity
-    // has fallen to `triggerFactor`, and `mixShift` multiplies the weights of
-    // `mix` above: with the shipped 1:1, Node down gets two slots in three.
+    // checks are the load balancer's job). Once bought, it answers a leak at
+    // the alert (the moment its page reaches the player: Monitoring decides)
+    // with the Restart button's own rolling restart, and only where there is
+    // a spare (an ASG fleet of 2+ with room for its surge instance); on a
+    // lone node, a fleet at the cap or a crashed node it holds and the page
+    // is the player's (phase C unit 5, which deleted the old `triggerFactor`,
+    // 50% capacity). `mixShift` multiplies the weights of `mix` above: with
+    // the shipped 1:1, Node down gets two slots in three.
     runbook: {
       cost: 200,
       needsType: "alb",
-      triggerFactor: 0.5,
       mixShift: { leak: 1, down: 2 },
     },
   },

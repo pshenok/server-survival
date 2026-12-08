@@ -64,6 +64,15 @@
 //      the three strings in all 11 locales. The B8 tests above open the
 //      page already pulled (openDownPage's `pulled` hook) where they are
 //      about the down card.
+// And from phase C unit 5's (the runbook at the alert, only with a spare):
+//   12. RUNBOOK HELD. The control's line says what it does now ("Restarts a
+//      leaking fleet at the alert, one instance at a time, when there is
+//      room for a spare."); a leak it holds (a lone node, a fleet at the
+//      ASG's cap, a crashed node) carries "Runbook held: no spare capacity.
+//      Your call." over its buttons until the player's restart starts or a
+//      fix closes it, on a phone chip too, and a fleet with room has no such
+//      line (the runbook restarted it at the alert); the line's CSS; the two
+//      strings in all 11 locales. The rule itself is in pager.test.mjs (C5).
 // And from phase C unit 2's (the "+1" surge reading):
 //   10. SURGE. A restart's surge instance reads "+1" beside the fleet, never
 //      inside it: the AUTO label under the node and the tooltip's AUTO line
@@ -1342,10 +1351,11 @@ describe("the paged node's ring", () => {
 
 // =============================================================== runbook
 
-// The Auto-restart runbook's seven strings (B11).
+// The Auto-restart runbook's seven strings (B11), and C5's held line.
 const RUNBOOK_KEYS = [
     "oncall_runbook_buy",
     "oncall_runbook_hint",
+    "oncall_runbook_held", // C5
     "oncall_runbook_no_lb",
     "oncall_runbook_no_money",
     "oncall_runbook_on",
@@ -1355,7 +1365,8 @@ const RUNBOOK_KEYS = [
 
 describe("the runbook control (B11)", () => {
     const control = () => getRunbookControl();
-    const HINT = "A leaking node restarts itself at 50% capacity.";
+    // C5: the runbook acts at the alert, only where there is a spare.
+    const HINT = "Restarts a leaking fleet at the alert, one instance at a time, when there is room for a spare.";
     const NO_LB = "Needs a Load Balancer. Health checks are the load balancer's job.";
 
     it("is not on offer before the first leak reaches the player; then it sits at the foot of the stack, and stays", () => {
@@ -1464,10 +1475,18 @@ describe("the runbook control (B11)", () => {
     it("a leak the runbook fixed leaves with its own result line", () => {
         build("alb", -12);
         const compute = build("compute", 0);
+        // C5: a fleet with room for its surge instance, which the runbook
+        // restarts at the alert (with Monitoring, the leak's warning).
+        fleetOf(compute, 2);
         const page = openLeakPage(compute);
         syncOnCallUI();
         control().btn.click();
-        advance(LEAK.warningSec + LEAK.rampSec + LEAK.restartSec);
+        advance(DT);
+        expect(page.phase).toBe("restarting");
+        expect(page.byRunbook).toBe(true);
+        syncOnCallUI(0);
+        expect(cardOf(page).held.hidden).toBe(true); // it acted: nothing held
+        advance(CONFIG.autoscaling.warmupSec + 2 * LEAK.restartSec + 0.5);
         expect(page.closed).toBe("runbook");
         syncOnCallUI(0);
         const card = cardOf(page);
@@ -1495,7 +1514,7 @@ describe("the runbook control (B11)", () => {
         const rec = control();
         quietly(() => i18n.setLocale("de"));
         expect(rec.label.textContent).toBe(i18n.translations.de.oncall_runbook_buy.replace("{cost}", "200"));
-        expect(rec.note.textContent).toBe(i18n.translations.de.oncall_runbook_hint.replace("{pct}", "50"));
+        expect(rec.note.textContent).toBe(i18n.translations.de.oncall_runbook_hint);
         rec.btn.click();
         quietly(() => i18n.setLocale("uk"));
         expect(rec.onLabel.textContent).toBe(i18n.translations.uk.oncall_runbook_on);
@@ -1543,6 +1562,115 @@ describe("the runbook control (B11)", () => {
     });
 });
 
+// ============================================ C5: a page the runbook held
+
+describe("a leak the runbook held says so on its card (C5)", () => {
+    const HELD = "Runbook held: no spare capacity. Your call.";
+    const control = () => getRunbookControl();
+
+    // A crashed lone node, a lone node and a fleet at the ASG's cap, each
+    // with a leak page heard (survivalRun's Monitoring), then the runbook
+    // bought: on its next frame it meets all three alerts with no spare.
+    function threeHeld() {
+        build("alb", -12);
+        const crashed = build("compute", 0, -12);
+        const pCrashed = openLeakPage(crashed);
+        advance(LEAK.warningSec + LEAK.rampSec + 1);
+        expect(pCrashed.phase).toBe("crashed");
+        const lone = build("compute", 0, 0);
+        const capped = build("compute", 0, 12);
+        fleetOf(capped, CONFIG.autoscaling.maxInstances);
+        const pLone = openLeakPage(lone);
+        const pCapped = openLeakPage(capped);
+        syncOnCallUI();
+        control().btn.click();
+        expect(STATE.pager.runbook).toBe(true);
+        advance(DT);
+        return { lone, capped, crashed, pLone, pCapped, pCrashed };
+    }
+
+    it("a lone node, a fleet at the cap and a crashed node: the line over the buttons, and the runbook never acts on them", () => {
+        const { pLone, pCapped, pCrashed } = threeHeld();
+        syncOnCallUI(0);
+        for (const page of [pLone, pCapped, pCrashed]) {
+            const card = cardOf(page);
+            expect(page.runbookHeld, `page ${page.id}`).toBe(true);
+            expect(page.phase).not.toBe("restarting");
+            expect(card.held.hidden).toBe(false);
+            expect(card.held.textContent).toBe(HELD);
+            // Under what is wrong, over what the player can do about it.
+            expect(card.held.previousElementSibling).toBe(card.body);
+            expect(card.held.nextElementSibling.classList.contains("oc-actions")).toBe(true);
+            expect(card.restart.disabled).toBe(false);
+        }
+        // It stays the player's: the lone node's leak runs on to its crash
+        // and the next warning, the runbook still away.
+        advance(LEAK.warningSec + LEAK.rampSec + LEAK.oomSec + 1);
+        expect(pLone.crashes).toBe(1);
+        for (const page of [pLone, pCapped, pCrashed]) {
+            expect(page.byRunbook).toBe(false);
+            expect(page.runbookHeld).toBe(true);
+        }
+        syncOnCallUI(0);
+        expect(cardOf(pLone).held.textContent).toBe(HELD);
+    });
+
+    it("the line goes once the player's restart starts, and the fix is the player's", () => {
+        const { lone, pLone, pCapped } = threeHeld();
+        syncOnCallUI(0);
+        const capped = cardOf(pCapped);
+        capped.restart.click();
+        expect(pCapped.phase).toBe("restarting");
+        expect(pCapped.surge).toBe(false); // at the cap: no headroom
+        expect(capped.held.hidden).toBe(true);
+        expect(capped.held.textContent).toBe("");
+        cardOf(pLone).replace.click();
+        expect(lone.page).toBeNull();
+        expect(pLone.closed).toBe("replace");
+        syncOnCallUI(0);
+        expect(cardOf(pLone).body.textContent).toMatch(/^Fixed in \d+s\.$/);
+        expect(cardOf(pLone).held.hidden).toBe(true);
+        advance(CONFIG.autoscaling.maxInstances * LEAK.restartSec + 0.5);
+        expect(pCapped.closed).toBe("restart");
+        expect(STATE.pager.stats.runbookFixes).toBe(0);
+    });
+
+    it("on a phone the line is in the chip's detail, and a tap opens it", () => {
+        viewport(375, 812);
+        const { pLone } = threeHeld();
+        syncOnCallUI(0);
+        const card = cardOf(pLone);
+        expect(card.root.classList.contains("oc-chip")).toBe(true);
+        expect(card.held.closest(".oc-detail")).not.toBeNull();
+        card.head.click();
+        expect(card.root.classList.contains("oc-open")).toBe(true);
+        expect(card.held.hidden).toBe(false);
+        expect(card.held.textContent).toBe(HELD);
+    });
+
+    it("the CSS: the held line has its own style and leaves [hidden] to hide it", () => {
+        const rule = css.match(/\.oc-held\s*\{([^}]*)\}/);
+        expect(rule).not.toBeNull();
+        expect(rule[1]).toMatch(/color:/);
+        expect(rule[1]).not.toMatch(/display:/);
+    });
+
+    it("re-renders on a locale switch; the line is in every locale, with no emoji", () => {
+        const { pCapped } = threeHeld();
+        syncOnCallUI(0);
+        quietly(() => i18n.setLocale("ru"));
+        expect(cardOf(pCapped).held.textContent).toBe(i18n.translations.ru.oncall_runbook_held);
+        for (const code of Object.keys(i18n.translations)) {
+            for (const key of ["oncall_runbook_held", "oncall_runbook_hint"]) {
+                const v = i18n.translations[code][key];
+                expect(typeof v === "string" && v.trim().length > 0, `${code}.${key}`).toBe(true);
+                expect(/\p{Extended_Pictographic}/u.test(v), `${code}.${key}`).toBe(false);
+                expect(v, `${code}.${key}: no placeholder left from the 50% hint`).not.toMatch(/\{pct\}/);
+            }
+        }
+    });
+});
+
 // ================================================================ locales
 
 describe("locales", () => {
@@ -1567,7 +1695,7 @@ describe("locales", () => {
     });
 
     it("every new string is in all 11 locales, with no emoji", () => {
-        expect(KEYS.length).toBeGreaterThanOrEqual(29); // B6's 14, B8's 6, B9's 2, B11's 7
+        expect(KEYS.length).toBeGreaterThanOrEqual(30); // B6's 14, B8's 6, B9's 2, B11's 7, C5's 1
         for (const key of ["oncall_late_title", "oncall_late_body", ...RUNBOOK_KEYS]) expect(KEYS).toContain(key);
         const codes = Object.keys(i18n.translations);
         expect(codes).toHaveLength(11);
