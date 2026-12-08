@@ -388,6 +388,19 @@ function updateRandomEvents(dt) {
     }
 }
 
+/**
+ * Whether On Call (v3.2, src/sim/pager.js) has retired this random event for
+ * the run: the pager is on (a survival run only, so campaign levels 14 and
+ * 25 never qualify) and the type is not one of CONFIG.pager.randomEventTypes
+ * (TRAFFIC_BURST only). COST_SPIKE, CAPACITY_DROP and SERVICE_OUTAGE do not
+ * fire in On Call; Node down is its outage. Classic Survival (pager off)
+ * keeps all four.
+ */
+function retiredByOnCall(eventType) {
+    if (!STATE.pager?.enabled || STATE.gameMode !== "survival") return false;
+    return !(CONFIG.pager?.randomEventTypes || []).includes(eventType);
+}
+
 function triggerRandomEvent(
     eventType = null,
     duration = null,
@@ -396,8 +409,15 @@ function triggerRandomEvent(
     if (!STATE.intervention || STATE.intervention.activeEvent) return;
 
     const config = CONFIG.survival.randomEvents;
+    // The roll draws from all four types in either mode, so a Classic run
+    // and an On Call run of one seed make the same draws up to here; in On
+    // Call a roll that lands on a retired type passes quietly (nothing fires,
+    // the next check is checkInterval away), which keeps TRAFFIC_BURST at its
+    // Classic rate instead of making every event a burst. A retired type
+    // named by a caller is refused the same way.
     if (!eventType)
         eventType = config.types[Math.floor(Math.random() * config.types.length)];
+    if (retiredByOnCall(eventType)) return;
     if (!duration) duration = 30000; // 30 seconds
 
     STATE.intervention.activeEvent = eventType;
@@ -792,6 +812,7 @@ export {
     computeRegionSubtree,
     endRandomEvent,
     endRegionOutage,
+    retiredByOnCall,
     triggerRandomEvent,
     triggerRegionOutage,
     updateActiveEventTimer,

@@ -69,6 +69,23 @@
 // (leakOnly(): mix.down 0, the same draws as before Node down existed) and
 // its tables stand. Node down's own numbers are the B8 table after them.
 //
+// And from B10's (three events retired in On Call, the unlock schedule, the
+// idle test flips), at the bottom of the file:
+//   - in On Call the random events are only TRAFFIC_BURST: a roll that lands
+//     on COST_SPIKE, CAPACITY_DROP or SERVICE_OUTAGE passes quietly with
+//     Classic's draws (so the burst keeps its Classic rate), and a caller
+//     naming one is refused; Classic fires all four as before, and campaign
+//     levels 14 and 25 keep all four with the preview switch on
+//   - the unlock schedule in CONFIG.pager: the leak from 3:00, Node down
+//     from 5:00, two pages at once from 10:00 (a slot opens two, on two
+//     nodes; three draws), never two on one node
+//   - the idle test flips on the on-call board, On Call as the preview ships
+//     it (both kinds, TRAFFIC_BURST on): IdleBot loses before 15:00 on every
+//     seed; PagerBot's 20:00 target is NOT met and is recorded with its
+//     causes (the B10 table below)
+//   - quarter_hour and high_score_200k re-proven with PagerBot under On Call
+//     in tests/sim/achievements-proofs.test.mjs
+//
 // ---------------------------------------------------------------------------
 // GO/NO-GO, measured 2026-12-08 on the survival-run harness (real resetGame,
 // animate()'s frame order, dt 0.1, Math.random pinned per seed), the first 5
@@ -210,6 +227,55 @@
 // Unit 9's "PagerBot survives to 20:00" therefore needs either a board with
 // that redundancy or a decision about what a front door going down costs;
 // no constant was tuned here.
+//
+// ---------------------------------------------------------------------------
+// B10, ON CALL AS THE PREVIEW SHIPS IT, measured 2026-12-08 (same harness,
+// board and seeds; both page kinds 1:1, the unlock schedule with two pages
+// at once from 10:00, random events ON so only TRAFFIC_BURST fires; cap
+// 20:00; nothing tuned). The gate runs this table; SS_SWEEP=1 adds the
+// cause split after it.
+//
+//   seed    IdleBot   PagerBot  what ended the PagerBot run
+//   0x5eed  4:03.5    5:28.3    Node down on the ALB at 5:20.1
+//   0x1234  4:06.7    7:33.0    TRAFFIC_BURST from 7:30.0
+//   0xabcd  4:08.6    8:53.9    Node down on the WAF at 8:50.6
+//   0x0f0f  4:03.8    4:04.9    TRAFFIC_BURST from 4:00.0
+//   0x7777  4:06.5    7:55.8    Node down on the ALB at 7:52.2
+//   median  4:06.5    7:33.0    reached 20:00: IdleBot 0/5, PagerBot 0/5
+//
+// The idle half of the flip HOLDS: left alone the on-call board loses before
+// 15:00 on every seed, at 4:03-4:09 (the first leak's OOM crash, or a burst
+// at 4:00 on its failing Compute). With the pager and the random events off
+// the same board survives 25:00 (the go/no-go control above).
+// The PagerBot half does NOT: no run reaches 20:00 (target 5 of 5). Two
+// causes, each enough by itself on most seeds (SS_SWEEP=1):
+//
+//   arm (PagerBot unless noted)          0x5eed   0x1234  0xabcd  0x0f0f  0x7777   median  20:00
+//   bursts only, no pages, IdleBot       14:41.1  12:02.9  9:34.2 13:02.3 survived 13:02.3  1/5
+//   leak only, bursts on                 survived  7:33.0 10:03.4  4:04.9 19:03.1  10:03.4  1/5
+//   both kinds, random events off         6:49.1   8:46.4  8:29.3  7:30.0  9:58.1   8:29.3  0/5
+//   both kinds, bursts, + ALB + Compute   5:40.7   5:38.4 12:33.0  6:43.4  5:38.1   5:40.7  0/5
+//
+//   - NODE DOWN ON A SINGLE POINT OF FAILURE. With the bursts off every run
+//     ends within 7 s of Node down on the board's one ALB, WAF or Compute,
+//     and with them on the three runs no burst ends do the same, within 9 s
+//     (the B8 finding, unchanged: Repair now's 5 s plus the 5 s to answer
+//     fail more than a full reputation bar at 25-45 rps).
+//   - TRAFFIC_BURST ON A BOARD NOBODY GROWS. The burst triples traffic for
+//     30 s. This board with no page at all and nobody playing dies inside
+//     one on 4 of 5 seeds by 20:00 (each within 12 s of its start), and the
+//     leak-only PagerBot on 4 of 5. PagerBot answers pages and never
+//     builds, so nothing it does answers a burst.
+//   The second ALB and Compute do not rescue it (median 5:40.7): its WAF and
+//   Database are still single. Node down on the WAF ends 0xabcd and 0x0f0f;
+//   0x1234 ends inside a burst with the Database down, 0x5eed inside a
+//   burst, 0x7777 inside a burst with one ALB of the pair down.
+//   Every PagerBot run in the gate's table ends with a Node down page open
+//   on a node with no redundant sibling, or inside a burst (pinned by the
+//   B10 test).
+// So "PagerBot survives to 20:00" needs a bot that also grows the board
+// (headroom for a 3x burst, a second front door) or a design decision on
+// what a burst and a dead front door cost in On Call. No constant was tuned.
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from "vitest";
@@ -237,7 +303,12 @@ import { REAL_RANDOM, frame as campaignFrame } from "../helpers/campaign-play.mj
 import { resetGame } from "../../game.js";
 import { spawnRequest } from "../../src/core/actions.js";
 import { Request } from "../../src/entities/Request.js";
-import { triggerRandomEvent } from "../../src/core/events.js";
+import {
+  endRandomEvent,
+  retiredByOnCall,
+  triggerRandomEvent,
+  updateRandomEvents,
+} from "../../src/core/events.js";
 import { processAutoRepair } from "../../src/core/economy.js";
 import { FAIL_REASONS } from "../../src/core/failure-reasons.js";
 import { saveGameState, loadGameState } from "../../src/persistence/save-load.js";
@@ -265,6 +336,7 @@ import {
   resetPager,
   restartNode,
   restartSurges,
+  setOnCallPreview,
   updatePager,
 } from "../../src/sim/pager.js";
 import { deleteObject } from "../../src/sim/topology.js";
@@ -1589,23 +1661,8 @@ describe("the down battery: 20 rps for 120 s with Node down on eight nodes", () 
 });
 
 describe("Node down: failover_proven under On Call", () => {
-  // The on-call board with the redundancy the lesson asks for: a second ALB
-  // behind the WAF and a second Compute (tier 3, its own ASG), each ALB
-  // wired to both.
-  function redundantOnCallBoard() {
-    const nodes = onCallBoard();
-    const c2 = place("compute");
-    c2.upgrade();
-    c2.upgrade();
-    const alb2 = place("alb");
-    connect(nodes.waf, alb2);
-    for (const lb of [nodes.alb, alb2]) {
-      for (const c of [nodes.compute, c2]) if (!lb.connections.includes(c.id)) connect(lb, c);
-    }
-    for (const x of [nodes.cache, nodes.db, nodes.s3, nodes.search]) connect(c2, x);
-    if (!toggleAutoscaling(c2)) throw new Error("ASG did not turn on");
-    return { ...nodes, c2, alb2 };
-  }
+  // redundantOnCallBoard (by onCallBoard, below): the redundancy the lesson
+  // asks for.
 
   it("the real scheduler takes a redundant ALB down, PagerBot repairs it for free, and the trophy is earned at 90+", () => {
     // Random events off, so the pager is the only source of an outage, and
@@ -2039,6 +2096,25 @@ function onCallBoard() {
   return nodes;
 }
 
+// The on-call board with the redundancy Node down's lesson asks for: a
+// second ALB behind the WAF and a second Compute (tier 3, its own ASG), each
+// ALB wired to both. (Its WAF, CDN, Cache, Database, S3 and Search are
+// still single.)
+function redundantOnCallBoard() {
+  const nodes = onCallBoard();
+  const c2 = place("compute");
+  c2.upgrade();
+  c2.upgrade();
+  const alb2 = place("alb");
+  connect(nodes.waf, alb2);
+  for (const lb of [nodes.alb, alb2]) {
+    for (const c of [nodes.compute, c2]) if (!lb.connections.includes(c.id)) connect(lb, c);
+  }
+  for (const x of [nodes.cache, nodes.db, nodes.s3, nodes.search]) connect(c2, x);
+  if (!toggleAutoscaling(c2)) throw new Error("ASG did not turn on");
+  return { ...nodes, c2, alb2 };
+}
+
 // Random events on or off for one run. Off isolates the pager: with them on,
 // a SERVICE_OUTAGE on the one ALB or Compute ends most runs before minute
 // ten whoever is playing, and the pager's two draws per slot reshuffle which
@@ -2163,4 +2239,385 @@ describe("GO/NO-GO: IdleBot vs PagerBot on the survival harness", () => {
     summarize("B8 IdleBot, both kinds, random events off", GO_SEEDS.map((seed) => both({ bot: IdleBot, seed })));
     summarize("B8 PagerBot, both kinds, random events ON", GO_SEEDS.map((seed) => both({ bot: PagerBot, events: true, seed })));
   }, GO_TIMEOUT_MS);
+});
+
+// ============================================ B10: the events, the schedule
+
+describe("B10: in On Call the random events are only TRAFFIC_BURST", () => {
+  const FOUR = ["COST_SPIKE", "CAPACITY_DROP", "TRAFFIC_BURST", "SERVICE_OUTAGE"];
+  const RETIRED = ["COST_SPIKE", "CAPACITY_DROP", "SERVICE_OUTAGE"];
+
+  afterEach(() => {
+    if (STATE.intervention?.activeEvent) endRandomEvent();
+  });
+
+  // Math.random answering `values` in order, counting the draws. The roll
+  // draws the type as floor(r * 4), so (i + 0.5) / 4 lands on types[i].
+  function pinDraws(values) {
+    const draws = { n: 0 };
+    vi.spyOn(Math, "random").mockImplementation(() => values[Math.min(draws.n++, values.length - 1)]);
+    return draws;
+  }
+  const landOn = (type) => (FOUR.indexOf(type) + 0.5) / FOUR.length;
+
+  // What the roll did, read off the state each event writes.
+  function aftermath() {
+    return {
+      active: STATE.intervention.activeEvent,
+      cost: STATE.intervention.costMultiplier,
+      burst: STATE.intervention.trafficBurstMultiplier,
+      dropped: STATE.services.filter((s) => s.tempCapacityReduction < 1).length,
+      disabled: STATE.services.filter((s) => s.isDisabled).length,
+      outages: STATE.resilience.outages,
+    };
+  }
+  const QUIET = { active: null, cost: 1, burst: 1, dropped: 0, disabled: 0, outages: 0 };
+
+  function survivalBoard({ onCall }) {
+    resetWorld({ gameMode: "survival" });
+    ["compute", "db", "alb"].forEach((t) => place(t));
+    STATE.pager.enabled = onCall;
+  }
+
+  it("Classic keeps the four exactly; On Call keeps the burst, in CONFIG.pager", () => {
+    expect(CONFIG.survival.randomEvents.types).toEqual(FOUR);
+    expect(CONFIG.pager.randomEventTypes).toEqual(["TRAFFIC_BURST"]);
+    survivalBoard({ onCall: false });
+    for (const type of FOUR) expect(retiredByOnCall(type), type).toBe(false);
+    survivalBoard({ onCall: true });
+    for (const type of RETIRED) expect(retiredByOnCall(type), type).toBe(true);
+    expect(retiredByOnCall("TRAFFIC_BURST")).toBe(false);
+  });
+
+  it("On Call: a roll that lands on a retired event passes quietly, the burst fires, with Classic's draws", () => {
+    for (const type of RETIRED) {
+      survivalBoard({ onCall: true });
+      const draws = pinDraws([landOn(type)]);
+      triggerRandomEvent();
+      expect(aftermath(), type).toEqual(QUIET);
+      expect(draws.n, type).toBe(1); // the type roll, as in Classic
+    }
+    survivalBoard({ onCall: true });
+    const draws = pinDraws([landOn("TRAFFIC_BURST")]);
+    triggerRandomEvent();
+    expect(aftermath()).toEqual({ ...QUIET, active: "TRAFFIC_BURST", burst: 3 });
+    expect(draws.n).toBe(1);
+  });
+
+  it("On Call: a retired event named by a caller is refused too; the burst named still runs", () => {
+    for (const type of RETIRED) {
+      survivalBoard({ onCall: true });
+      const db = STATE.services.find((s) => s.type === "db");
+      triggerRandomEvent(type, 30000, db.id);
+      expect(aftermath(), type).toEqual(QUIET);
+    }
+    survivalBoard({ onCall: true });
+    triggerRandomEvent("TRAFFIC_BURST", 30000);
+    expect(STATE.intervention.activeEvent).toBe("TRAFFIC_BURST");
+  });
+
+  it("Classic: the roll still fires each of the four as before", () => {
+    const expected = {
+      COST_SPIKE: { ...QUIET, active: "COST_SPIKE", cost: 2 },
+      CAPACITY_DROP: { ...QUIET, active: "CAPACITY_DROP", dropped: 3 },
+      TRAFFIC_BURST: { ...QUIET, active: "TRAFFIC_BURST", burst: 3 },
+      SERVICE_OUTAGE: { ...QUIET, active: "SERVICE_OUTAGE", disabled: 1, outages: 1 },
+    };
+    for (const type of FOUR) {
+      survivalBoard({ onCall: false });
+      pinDraws([landOn(type)]);
+      triggerRandomEvent();
+      expect(aftermath(), type).toEqual(expected[type]);
+      endRandomEvent();
+    }
+  });
+
+  for (const levelId of [14, 25]) {
+    it(`campaign level ${levelId} keeps all four, with the preview switch on and the pager forced on`, () => {
+      resetWorld();
+      globalThis.localStorage.setItem(
+        "serverSurvivalCampaignProgress",
+        JSON.stringify({ version: 1, completed: {}, highestUnlocked: 25 })
+      );
+      STATE.animationId = 1; // keep resetGame from starting the rAF loop
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      setOnCallPreview(true);
+      try {
+        startCampaignLevel(levelId);
+      } finally {
+        setOnCallPreview(false);
+      }
+      expect(STATE.gameMode).toBe("campaign");
+      expect(STATE.campaign.level.enableSurvivalShifts).toBe(true);
+      expect(STATE.pager.enabled).toBe(false); // the switch never reaches a level
+      STATE.pager.enabled = true; // and even forced on, the mode decides
+      for (const type of FOUR) {
+        expect(retiredByOnCall(type), type).toBe(false);
+        pinDraws([landOn(type)]);
+        triggerRandomEvent();
+        expect(STATE.intervention.activeEvent, `level ${levelId} ${type}`).toBe(type);
+        endRandomEvent();
+        vi.mocked(Math.random).mockRestore();
+      }
+    }, SHORT_TIMEOUT_MS);
+  }
+
+  it("through the real roll (updateRandomEvents), On Call fires bursts only, at about Classic's burst rate", () => {
+    // Two hours of event checks on one seed, nothing else ticking. Classic
+    // fires all four; On Call only bursts, and not every event turned into
+    // one (the burst keeps its own share of the rolls, not the others' too).
+    function roll(onCall) {
+      survivalBoard({ onCall });
+      vi.spyOn(Math, "random").mockImplementation(mulberry32(0xc0de));
+      const fired = [];
+      for (let t = 0; t < 2 * 3600; t += 1) {
+        STATE.elapsedGameTime += 1;
+        const before = STATE.intervention.activeEvent;
+        updateRandomEvents(1);
+        const now = STATE.intervention.activeEvent;
+        if (now && now !== before) fired.push(now);
+      }
+      vi.restoreAllMocks();
+      return fired;
+    }
+    const classic = roll(false);
+    const onCall = roll(true);
+    expect(new Set(classic)).toEqual(new Set(FOUR));
+    expect(new Set(onCall)).toEqual(new Set(["TRAFFIC_BURST"]));
+    const classicBursts = classic.filter((e) => e === "TRAFFIC_BURST").length;
+    // Measured on this seed: Classic 55 events, 13 of them bursts; On Call 12
+    // bursts. A burst-only pool would fire about as many as Classic's 55.
+    expect(onCall.length).toBeLessThan(classic.length / 2);
+    expect(onCall.length).toBeGreaterThanOrEqual(classicBursts * 0.5);
+    expect(onCall.length).toBeLessThanOrEqual(classicBursts * 2);
+  });
+});
+
+describe("B10: the unlock schedule", () => {
+  it("lives in CONFIG.pager: the leak from 3:00, Node down from 5:00, two at once from 10:00", () => {
+    expect(CONFIG.pager.unlockSec).toBe(180);
+    expect(DOWN.unlockSec).toBe(300);
+    expect(CONFIG.pager.twoAtOnceSec).toBe(600);
+  });
+
+  it("one page a slot until 10:00, then two at once on two nodes, never two on one node", () => {
+    // A wide board, the scheduler for 20 minutes, a player who fixes each
+    // page 10 s after it opens (so a slot always has free nodes). No
+    // traffic: the schedule alone.
+    resetWorld({ money: 1e9, gameMode: "survival" });
+    ["compute", "compute", "container", "waf", "alb", "alb", "cache", "db", "s3", "search", "cdn"].forEach(
+      (t) => place(t)
+    );
+    STATE.pager.enabled = true;
+    vi.spyOn(Math, "random").mockImplementation(mulberry32(0x2468));
+    const slots = []; // { at, pages: [{ kind, id }] } per frame that opened any
+    const seen = new Set();
+    let maxPerNode = 0;
+    for (let t = 0; t < 20 * 60; t += DT) {
+      STATE.elapsedGameTime += DT;
+      updatePager(DT);
+      const opened = [];
+      const perNode = {};
+      for (const p of STATE.pager.pages) {
+        perNode[p.serviceId] = (perNode[p.serviceId] || 0) + 1;
+        if (!seen.has(p.id)) {
+          seen.add(p.id);
+          opened.push({ kind: p.kind, id: p.serviceId });
+        }
+        const svc = STATE.services.find((x) => x.id === p.serviceId);
+        if (STATE.elapsedGameTime - p.openedAt >= 10 && p.phase !== "repairing") {
+          if (p.kind === "down") expect(repairNow(svc)).toBe(true);
+          else expect(replaceNode(svc)).toBe(true);
+        }
+      }
+      maxPerNode = Math.max(maxPerNode, ...Object.values(perNode), 0);
+      if (opened.length) slots.push({ at: STATE.elapsedGameTime, pages: opened });
+    }
+    expect(maxPerNode).toBe(1);
+    const early = slots.filter((s) => s.at < CONFIG.pager.twoAtOnceSec);
+    const late = slots.filter((s) => s.at >= CONFIG.pager.twoAtOnceSec);
+    expect(early[0].at).toBeLessThanOrEqual(CONFIG.pager.unlockSec + DT);
+    expect(early.length).toBeGreaterThanOrEqual(6); // 3:00 to 10:00 at 60-80 s
+    expect(early.every((s) => s.pages.length === 1)).toBe(true);
+    expect(early.filter((s) => s.at < DOWN.unlockSec).every((s) => s.pages[0].kind === "leak")).toBe(true);
+    expect(late.length).toBeGreaterThanOrEqual(7); // 10:00 to 20:00
+    for (const s of late) {
+      expect(s.pages, `slot at ${s.at.toFixed(1)}`).toHaveLength(2);
+      expect(s.pages[0].id).not.toBe(s.pages[1].id);
+    }
+    // The gaps between slots are the same 60-80 s on both sides of 10:00.
+    for (let i = 1; i < slots.length; i++) {
+      const gap = slots[i].at - slots[i - 1].at;
+      expect(gap).toBeGreaterThanOrEqual(CONFIG.pager.minIntervalSec - DT);
+      expect(gap).toBeLessThanOrEqual(CONFIG.pager.maxIntervalSec + DT);
+    }
+    // Both kinds come in pairs too.
+    const kinds = new Set(late.flatMap((s) => s.pages.map((p) => p.kind)));
+    expect(kinds).toEqual(new Set(["leak", "down"]));
+  });
+
+  it("a two-at-once slot draws three times; with one node free it opens one page and draws twice", () => {
+    function slotAt10(types) {
+      resetWorld({ gameMode: "survival" });
+      types.forEach((t) => place(t));
+      STATE.pager.enabled = true;
+      STATE.elapsedGameTime = CONFIG.pager.twoAtOnceSec;
+      STATE.pager.nextPageAt = CONFIG.pager.twoAtOnceSec;
+      const draws = { n: 0 };
+      const rng = mulberry32(0x5eed);
+      vi.spyOn(Math, "random").mockImplementation(() => {
+        draws.n++;
+        return rng();
+      });
+      updatePager(DT);
+      vi.restoreAllMocks();
+      return { pages: STATE.pager.pages.length, draws: draws.n };
+    }
+    expect(slotAt10(["compute", "db"])).toEqual({ pages: 2, draws: 3 });
+    expect(slotAt10(["compute"])).toEqual({ pages: 1, draws: 2 });
+    // A slot just before 10:00 is still a one-page slot.
+    resetWorld({ gameMode: "survival" });
+    ["compute", "db"].forEach((t) => place(t));
+    STATE.pager.enabled = true;
+    STATE.elapsedGameTime = CONFIG.pager.twoAtOnceSec - DT;
+    STATE.pager.nextPageAt = STATE.elapsedGameTime;
+    vi.spyOn(Math, "random").mockImplementation(mulberry32(0x5eed));
+    updatePager(DT);
+    expect(STATE.pager.pages).toHaveLength(1);
+  });
+});
+
+// ================================================= B10: the idle test flips
+
+const B10_CAP_SEC = 20 * 60;
+const B10_TIMEOUT_MS = SWEEP ? 300_000 : 60_000;
+
+function withMix(mix, fn) {
+  const cfg = CONFIG.pager.mix;
+  const prev = { ...cfg };
+  Object.assign(cfg, mix);
+  try {
+    return fn();
+  } finally {
+    Object.assign(cfg, prev);
+  }
+}
+
+// One On Call run as the preview ships it: the pager on with both page kinds
+// and the unlock schedule, random events on (so only TRAFFIC_BURST fires),
+// on the on-call board, auto-repair on, $500 in the bank. Reports the run,
+// the events that ran, and what was open when it ended: the Node down pages
+// (node type, and whether it had a redundant sibling) and the event.
+function playOnCall({ bot, seed, board = onCallBoard, events = true, mix = null }) {
+  const fired = new Set();
+  let burstAt = -Infinity;
+  let last = null;
+  const run = () =>
+    withRandomEvents(events, () =>
+      runSurvival({
+        seed,
+        capSec: B10_CAP_SEC,
+        board,
+        autoRepair: true,
+        pager: true,
+        bot,
+        onFrame: (state) => {
+          const ev = state.intervention?.activeEvent || null;
+          if (ev && ev !== last) {
+            fired.add(ev);
+            if (ev === "TRAFFIC_BURST") burstAt = state.elapsedGameTime;
+          }
+          last = ev;
+        },
+      })
+    );
+  const r = mix ? withMix(mix, run) : run();
+  const downs = STATE.pager.pages
+    .filter((p) => p.kind === "down")
+    .map((p) => {
+      const node = STATE.services.find((s) => s.id === p.serviceId);
+      return { type: node.type, spare: hasRedundantSibling(node), at: p.openedAt };
+    });
+  return { ...r, fired: [...fired], downs, burstAt, eventAtEnd: last };
+}
+
+function b10Row(r) {
+  const end = r.survived ? `cap ${formatGameTime(r.endSec)}` : `over ${formatGameTime(r.endSec)}`;
+  const what = [];
+  if (!r.survived) {
+    for (const d of r.downs) {
+      what.push(`Node down on the ${d.type}${d.spare ? " (has a sibling)" : ""} at ${formatGameTime(d.at)}`);
+    }
+    if (r.eventAtEnd === "TRAFFIC_BURST") what.push(`in a TRAFFIC_BURST from ${formatGameTime(r.burstAt)}`);
+  }
+  return `${goRow(r)} events ${r.fired.join(",") || "-"} ${what.join("; ")}`;
+}
+
+function b10Summarize(label, runs) {
+  console.log(
+    `\n${label}, ${runs.length} seeds, cap ${formatGameTime(B10_CAP_SEC)}\n` +
+      runs.map(b10Row).join("\n") +
+      `\n  median end ${formatGameTime(medianOf(runs.map((r) => r.endSec)))},` +
+      ` reached ${formatGameTime(B10_CAP_SEC)} ${runs.filter((r) => r.survived).length}/${runs.length}`
+  );
+}
+
+describe("B10: On Call as the preview ships it, IdleBot vs PagerBot (the idle test flips)", () => {
+  const b10 = {};
+  beforeAll(() => {
+    b10.idle = GO_SEEDS.map((seed) => playOnCall({ bot: IdleBot, seed }));
+    b10.pager = GO_SEEDS.map((seed) => playOnCall({ bot: PagerBot, seed }));
+  }, B10_TIMEOUT_MS);
+
+  it("the idle flip: the on-call board left alone loses before 15:00 on every seed", () => {
+    b10Summarize("B10 IdleBot, On Call, TRAFFIC_BURST on", b10.idle);
+    for (const r of b10.idle) {
+      expect(r.survived, `0x${r.seed.toString(16)}`).toBe(false);
+      expect(r.endSec, `0x${r.seed.toString(16)}`).toBeLessThan(15 * 60);
+      expect(r.decisions).toEqual([]);
+    }
+  }, SHORT_TIMEOUT_MS);
+
+  it("only TRAFFIC_BURST fires, and PagerBot answers both page kinds", () => {
+    for (const r of [...b10.idle, ...b10.pager]) {
+      expect(r.fired.every((e) => e === "TRAFFIC_BURST"), `0x${r.seed.toString(16)}`).toBe(true);
+    }
+    expect(b10.pager.some((r) => r.fired.length > 0)).toBe(true);
+    const kinds = new Set(b10.pager.flatMap((r) => r.decisions.map((d) => d.kind)));
+    expect(kinds.has("repair-now")).toBe(true); // Node down, answered
+    expect([...kinds].every((k) => ["restart", "replace", "repair-now", "repair-slow"].includes(k))).toBe(true);
+    for (const r of b10.pager) expect(r.pages.crashes).toBe(0);
+  }, SHORT_TIMEOUT_MS);
+
+  it("the target is NOT met: no PagerBot run reaches 20:00, each ends to a single point of failure going down or a burst", () => {
+    b10Summarize("B10 PagerBot, On Call, TRAFFIC_BURST on", b10.pager);
+    // Recorded, not tuned (see the B10 table in the header). The target is 5
+    // of 5; a change that moves this number rewrites that table.
+    expect(b10.pager.filter((r) => r.survived).length).toBe(0);
+    for (const r of b10.pager) {
+      const seed = `0x${r.seed.toString(16)}`;
+      const spofDown = r.downs.some((d) => !d.spare);
+      const burst = r.eventAtEnd === "TRAFFIC_BURST";
+      expect(spofDown || burst, `${seed} ended to neither`).toBe(true);
+    }
+    // The pager still matters: answering beats leaving it alone.
+    expect(medianOf(b10.pager.map((r) => r.endSec))).toBeGreaterThan(
+      medianOf(b10.idle.map((r) => r.endSec)) + 120
+    );
+  }, SHORT_TIMEOUT_MS);
+
+  it.runIf(SWEEP)("SS_SWEEP: B10's two causes, one at a time, and the redundant board", () => {
+    // Each cause alone: the bursts with no page at all (mix 0:0, nobody
+    // playing), the leak alone with the bursts (PagerBot), both page kinds
+    // with no burst (PagerBot; the B8 table), and the on-call board with a
+    // second ALB and Compute (PagerBot, both kinds, the bursts).
+    const sweep = (label, opts) => b10Summarize(label, GO_SEEDS.map((seed) => playOnCall({ ...opts, seed })));
+    sweep("B10 no pages (mix 0:0), IdleBot, TRAFFIC_BURST on", { bot: IdleBot, mix: { leak: 0, down: 0 } });
+    sweep("B10 leak only, PagerBot, TRAFFIC_BURST on", { bot: PagerBot, mix: { down: 0 } });
+    sweep("B10 both kinds, PagerBot, random events off", { bot: PagerBot, events: false });
+    sweep("B10 both kinds, PagerBot, TRAFFIC_BURST on, + ALB + Compute", {
+      bot: PagerBot,
+      board: redundantOnCallBoard,
+    });
+  }, B10_TIMEOUT_MS);
 });

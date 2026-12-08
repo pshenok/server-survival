@@ -136,16 +136,27 @@
 // (page.closedAt), so the card that showed it can say "Fixed in 12s" after
 // it has left STATE.pager.pages.
 //
-// The schedule: one slot every 60-80 s from 3:00. A slot picks a page kind,
+// The schedule (the unlock schedule of phase B unit 10, its numbers in
+// CONFIG.pager): one slot every 60-80 s from 3:00. A slot picks a page kind,
 // among the kinds already unlocked that have a node free of pages, by
-// CONFIG.pager.mix, then a node of that kind.
+// CONFIG.pager.mix, then a node of that kind. The leak is in play from the
+// first slot (3:00), Node down from 5:00 (down.unlockSec), and from 10:00
+// (twoAtOnceSec) a slot opens TWO pages at once, the second drawn after the
+// first has landed, so on another node. Never two pages on one node.
 //
 // Randomness: the schedule draws Math.random exactly twice per slot (what
 // and where, then the gap to the next slot; only the gap when no node
-// qualifies), so a harness that pins Math.random pins the pager too. The
-// first draw picks the kind by its weight and, rescaled inside that kind's
-// share, the node; with one kind in play that is the plain node draw, so
-// the schedule before 5:00, or with mix.down at 0, is the leak-only one.
+// qualifies), three times for a two-at-once slot (what and where twice,
+// then the gap; the second pick is skipped when no node is left for it), so
+// a harness that pins Math.random pins the pager too. A pick draws the kind
+// by its weight and, rescaled inside that kind's share, the node; with one
+// kind in play that is the plain node draw, so the schedule before 5:00, or
+// with mix.down at 0, is the leak-only one.
+//
+// The rest of Survival's incidents in On Call: of the four random events
+// only TRAFFIC_BURST still fires (CONFIG.pager.randomEventTypes; the other
+// three are retired by core/events.js retiredByOnCall, Node down being the
+// outage). Classic and campaign levels 14 and 25 keep all four.
 //
 // WHEN THE PLAYER HEARS OF A PAGE (phase B unit 9): Monitoring decides.
 // pageNotice() is the rule the page card (src/ui/oncall-ui.js) follows; the
@@ -618,11 +629,29 @@ function updatePager(dt) {
 
     const now = STATE.elapsedGameTime || 0;
     if (now >= pager.nextPageAt) {
-        const pick = drawPage(now);
-        if (pick?.kind === DOWN) openDownPage(pick.service);
-        else if (pick) openLeakPage(pick.service);
+        // One page a slot, two at once from twoAtOnceSec (10:00), each on a
+        // node free of pages: the second draw sees the first page's node as
+        // taken, so never two on one node.
+        const count = slotPages(pager.nextPageAt);
+        for (let i = 0; i < count; i++) {
+            const pick = drawPage(now);
+            if (!pick) break;
+            if (pick.kind === DOWN) openDownPage(pick.service);
+            else openLeakPage(pick.service);
+        }
         pager.nextPageAt += drawGapSec();
     }
+}
+
+/**
+ * How many pages a slot due at game time `slotSec` opens: one, or two from
+ * CONFIG.pager.twoAtOnceSec (10:00) on. The slot's own time decides, not the
+ * frame's, so a slot is two-at-once exactly when it is due at or after
+ * 10:00.
+ */
+function slotPages(slotSec) {
+    const from = CONFIG.pager.twoAtOnceSec ?? Infinity;
+    return slotSec >= from ? 2 : 1;
 }
 
 /**

@@ -22,9 +22,11 @@ import {
   updateTrafficShift,
 } from "../../src/core/events.js";
 import { toggleAutoscaling } from "../../src/sim/autoscaling.js";
+import { setOnCallPreview, updatePager } from "../../src/sim/pager.js";
 import { createConnection, createService } from "../../src/sim/topology.js";
 import { startCampaignLevel } from "../../src/ui/campaign-ui.js";
 import { CONFIG, STATE, resetWorld } from "../helpers/sim-world.mjs";
+import { PagerBot } from "../helpers/survival-run.mjs";
 
 const ACH_KEY = "serverSurvivalAchievements";
 const CAMPAIGN_KEY = "serverSurvivalCampaignProgress";
@@ -464,183 +466,232 @@ function survivalFrame(dt, { rampRPS = true, interventions = true } = {}) {
     updateInferenceStaging();
     updateTrafficShift(dt);
   }
+  // The On Call pager, where animate() ticks it (after the events). A no-op
+  // unless the run's pager is on (the ?oncall=1 preview switch at the reset):
+  // every Classic proof here plays exactly as before.
+  updatePager(dt);
   STATE.reputation = Math.min(100, STATE.reputation);
   achievements.tick(dt);
 }
 
+// The marathon: the veteran build below and its standing rules, played to
+// 1000 s (or game over) on seed 101. Shared by the Classic proof and the On
+// Call one (B10 of v3.2 phase B), which plays the same build and event
+// schedule with the On Call preview switch on, plus one On Call step (a
+// second CDN): the pager ticks in survivalFrame and PagerBot
+// (tests/helpers/survival-run.mjs) answers its pages once a second, before
+// the build steps. In Classic the pager is off, so updatePager is a no-op,
+// PagerBot is never asked and the On Call step is never queued: the Classic
+// run is the one this proof has always played (same score, money and
+// reputation to the digit, checked against the file before the refactor).
+function playMarathon({ onCall = false } = {}) {
+  seedRandom(101);
+  setOnCallPreview(onCall);
+  try {
+    startSurvival();
+  } finally {
+    setOnCallPreview(false); // the switch is read at the reset, so the run keeps it
+  }
+  const pagerBotCtx = { decisions: [], t: 0, decide(kind) { this.decisions.push({ t: this.t, kind }); } };
+
+  // ---- t=0: the classic spine ($360 of $500) ----
+  const waf1 = placeAt("waf", -20, 0);
+  const alb = placeAt("alb", -10, 0);
+  const sl1 = placeAt("serverless", 0, 6);
+  const sl2 = placeAt("serverless", 0, -6);
+  const nosql = placeAt("nosql", 10, 6);
+  const db = placeAt("db", 10, -6);
+  const s3 = placeAt("s3", 10, 14);
+  createConnection("internet", waf1.id);
+  createConnection(waf1.id, alb.id);
+  createConnection(alb.id, sl1.id);
+  createConnection(alb.id, sl2.id);
+  for (const sl of [sl1, sl2]) {
+    createConnection(sl.id, nosql.id);
+    createConnection(sl.id, db.id);
+    createConnection(sl.id, s3.id);
+  }
+
+  const steps = [];
+  const buy = (when, fn) => steps.push({ when, fn, done: false });
+  const albs = [alb];
+  const s3s = [s3];
+  const backends = [nosql, db, s3];
+  const wireServerless = (sl) => {
+    for (const a of albs) createConnection(a.id, sl.id);
+    for (const b of backends) createConnection(sl.id, b.id);
+  };
+  const addBackend = (svc) => {
+    backends.push(svc);
+    for (const sl of STATE.services.filter((x) => x.type === "serverless")) {
+      createConnection(sl.id, svc.id);
+    }
+  };
+
+  let cdn = null;
+  buy((t, m) => m >= 90, () => {
+    cdn = placeAt("cdn", -20, 10);
+    createConnection("internet", cdn.id);
+    createConnection(cdn.id, s3.id);
+  });
+  buy((t, m) => t >= 60 && m >= 80, () => {
+    const waf2 = placeAt("waf", -20, -10);
+    createConnection("internet", waf2.id);
+    createConnection(waf2.id, alb.id);
+  });
+  // Redundancy against SERVICE_OUTAGE: a 15s blackout of the single ALB
+  // (or single S3) at late-game RPS is unsurvivable — both measured
+  // deaths during calibration. Double the request-path singles.
+  buy((t, m) => t >= 100 && m >= 100, () => {
+    const alb2 = placeAt("alb", -10, -14);
+    for (const w of STATE.services.filter((x) => x.type === "waf")) {
+      createConnection(w.id, alb2.id);
+    }
+    for (const sl of STATE.services.filter((x) => x.type === "serverless")) {
+      createConnection(alb2.id, sl.id);
+    }
+    albs.push(alb2);
+    const s3b = placeAt("s3", 18, 14);
+    addBackend(s3b);
+    if (cdn) createConnection(cdn.id, s3b.id);
+    s3s.push(s3b);
+  });
+  // On Call only: Node down can take the ONE CDN offline, and a dead front
+  // door is closed (the entry picker still sends it STATIC and it fails,
+  // src/sim/pager.js), so at minute ten's traffic a down CDN ends the run
+  // in the ten seconds Repair now takes (measured: seeds 103 and 106 of
+  // 101-108). The page's lesson, a single point of failure has to pay, is
+  // answered the way a veteran would: a second CDN on both buckets.
+  // Classic never buys it, so its run is the one it always was.
+  if (onCall) {
+    buy((t, m) => s3s.length >= 2 && m >= 100, () => {
+      const cdn2 = placeAt("cdn", -28, 12);
+      createConnection("internet", cdn2.id);
+      for (const b of s3s) createConnection(cdn2.id, b.id);
+    });
+  }
+  // Specialized backends EARLY: a Search Storm shift overlapping a 3x
+  // burst kills the SQL tier otherwise (measured death #3).
+  buy((t, m) => t >= 180 && m >= 140, () => {
+    addBackend(placeAt("search", 26, -6));
+  });
+  buy((t, m) => t >= 210 && m >= 120, () => {
+    const rep = placeAt("replica", 18, -6);
+    createConnection(rep.id, db.id);
+    addBackend(rep);
+  });
+  buy((t, m) => t >= 150 && m >= 100, () => {
+    wireServerless(placeAt("serverless", 0, -22));
+  });
+  // An SQS-fed ASG lane + a DLQ over the whole serving tier: the
+  // nothing_lost drains accrue here organically.
+  let sqs = null;
+  let asg = null;
+  buy((t, m) => t >= 90 && m >= 200, () => {
+    sqs = placeAt("sqs", -2, 20);
+    asg = placeAt("compute", 6, 26);
+    createConnection(alb.id, sqs.id);
+    createConnection(sqs.id, asg.id);
+    createConnection(asg.id, nosql.id);
+    createConnection(asg.id, db.id);
+    createConnection(asg.id, s3.id);
+    toggleAutoscaling(asg);
+  });
+  buy((t, m) => t >= 120 && m >= 80, () => {
+    const dlq = placeAt("dlq", 0, 32);
+    createConnection(sl1.id, dlq.id);
+    createConnection(sl2.id, dlq.id);
+    if (asg) createConnection(asg.id, dlq.id);
+  });
+  // NO AI layer, deliberately: owning a GPU adds the 25% AI Hype Wave to
+  // the shift rotation (requiresService: "gpu"), and at late-game 58+ rps
+  // that is ~14.5/s INFERENCE against what even three tier-1 GPUs serve
+  // (~8.9/s) — the measured death spiral (expiries at -1 each). The
+  // GPU-less 3% base bleed is strictly smaller than the success flow at
+  // this scale. megawatt is proven on the L24 replay instead.
+  buy((t, m) => t >= 300 && m >= 100, () => {
+    const waf3 = placeAt("waf", -28, 0);
+    createConnection("internet", waf3.id);
+    for (const a of albs) createConnection(waf3.id, a.id);
+  });
+  buy((t, m) => t >= 500 && m >= 150, () => {
+    wireServerless(placeAt("serverless", 0, 20));
+  });
+  buy((t, m) => t >= 350 && m >= 250, () => { nosql.upgrade(); });
+  buy((t, m) => t >= 600 && m >= 350, () => { db.upgrade(); nosql.upgrade(); });
+
+  // Deterministic random-event schedule through the REAL trigger/end
+  // sites: one event per minute, 15 game-seconds each, cycling all four
+  // types — denser than the live 30%-per-30s roll.
+  const EVENTS = ["TRAFFIC_BURST", "SERVICE_OUTAGE", "COST_SPIKE", "CAPACITY_DROP"];
+  let nextEventAt = 75;
+  let eventEndAt = -1;
+  let eventIdx = 0;
+
+  const dt = 0.1;
+  let playerAcc = 0;
+  let dead = false;
+  let scoreAt900 = 0;
+  let minRep = STATE.reputation;
+  const eventsFired = [];
+  let slExtra = 0;
+  let nextSlAt = 0;
+  for (let i = 0; i < 10000; i++) {
+    survivalFrame(dt);
+    const t = STATE.elapsedGameTime;
+
+    if (t >= nextEventAt && eventEndAt < 0) {
+      // In On Call three of the four are retired and refused at the real
+      // trigger site: the slot passes with nothing running.
+      triggerRandomEvent(EVENTS[eventIdx % EVENTS.length]);
+      if (STATE.intervention.activeEvent) eventsFired.push(STATE.intervention.activeEvent);
+      eventIdx++;
+      eventEndAt = t + 15;
+    }
+    if (eventEndAt > 0 && t >= eventEndAt) {
+      endRandomEvent();
+      eventEndAt = -1;
+      nextEventAt = t + 45;
+    }
+
+    playerAcc += dt;
+    if (playerAcc >= 1) {
+      playerAcc = 0;
+      if (onCall) {
+        pagerBotCtx.t = Math.round(t);
+        PagerBot(STATE, pagerBotCtx);
+      }
+      for (const st of steps) {
+        if (!st.done && st.when(t, STATE.money)) {
+          st.fn();
+          st.done = true;
+        }
+      }
+      // Standing rule — the 3x TRAFFIC_BURST answer: overprovision the
+      // elastic tier from t=300, one serverless a minute while rich.
+      if (t >= 300 && STATE.money >= 400 && slExtra < 8 && t >= nextSlAt) {
+        wireServerless(placeAt("serverless", 30 + slExtra * 8, 20));
+        slExtra++;
+        nextSlAt = t + 45;
+      }
+      for (const s of STATE.services) {
+        if (s.health < 55) s.repair();
+      }
+    }
+
+    if (t >= 900 && scoreAt900 === 0) scoreAt900 = STATE.score.total;
+    if (STATE.reputation < minRep) minRep = STATE.reputation;
+    if (STATE.reputation <= 0 || STATE.money <= -1000) {
+      dead = true;
+      break;
+    }
+  }
+  return { dead, scoreAt900, minRep, decisions: pagerBotCtx.decisions, eventsFired };
+}
+
 describe("survival marathon — quarter_hour + high_score_200k proven at 900s", () => {
   it("a competent veteran build survives past the 2x upkeep wall to 900s+", () => {
-    seedRandom(101);
-    startSurvival();
-
-    // ---- t=0: the classic spine ($360 of $500) ----
-    const waf1 = placeAt("waf", -20, 0);
-    const alb = placeAt("alb", -10, 0);
-    const sl1 = placeAt("serverless", 0, 6);
-    const sl2 = placeAt("serverless", 0, -6);
-    const nosql = placeAt("nosql", 10, 6);
-    const db = placeAt("db", 10, -6);
-    const s3 = placeAt("s3", 10, 14);
-    createConnection("internet", waf1.id);
-    createConnection(waf1.id, alb.id);
-    createConnection(alb.id, sl1.id);
-    createConnection(alb.id, sl2.id);
-    for (const sl of [sl1, sl2]) {
-      createConnection(sl.id, nosql.id);
-      createConnection(sl.id, db.id);
-      createConnection(sl.id, s3.id);
-    }
-
-    const steps = [];
-    const buy = (when, fn) => steps.push({ when, fn, done: false });
-    const albs = [alb];
-    const s3s = [s3];
-    const backends = [nosql, db, s3];
-    const wireServerless = (sl) => {
-      for (const a of albs) createConnection(a.id, sl.id);
-      for (const b of backends) createConnection(sl.id, b.id);
-    };
-    const addBackend = (svc) => {
-      backends.push(svc);
-      for (const sl of STATE.services.filter((x) => x.type === "serverless")) {
-        createConnection(sl.id, svc.id);
-      }
-    };
-
-    let cdn = null;
-    buy((t, m) => m >= 90, () => {
-      cdn = placeAt("cdn", -20, 10);
-      createConnection("internet", cdn.id);
-      createConnection(cdn.id, s3.id);
-    });
-    buy((t, m) => t >= 60 && m >= 80, () => {
-      const waf2 = placeAt("waf", -20, -10);
-      createConnection("internet", waf2.id);
-      createConnection(waf2.id, alb.id);
-    });
-    // Redundancy against SERVICE_OUTAGE: a 15s blackout of the single ALB
-    // (or single S3) at late-game RPS is unsurvivable — both measured
-    // deaths during calibration. Double the request-path singles.
-    buy((t, m) => t >= 100 && m >= 100, () => {
-      const alb2 = placeAt("alb", -10, -14);
-      for (const w of STATE.services.filter((x) => x.type === "waf")) {
-        createConnection(w.id, alb2.id);
-      }
-      for (const sl of STATE.services.filter((x) => x.type === "serverless")) {
-        createConnection(alb2.id, sl.id);
-      }
-      albs.push(alb2);
-      const s3b = placeAt("s3", 18, 14);
-      addBackend(s3b);
-      if (cdn) createConnection(cdn.id, s3b.id);
-      s3s.push(s3b);
-    });
-    // Specialized backends EARLY: a Search Storm shift overlapping a 3x
-    // burst kills the SQL tier otherwise (measured death #3).
-    buy((t, m) => t >= 180 && m >= 140, () => {
-      addBackend(placeAt("search", 26, -6));
-    });
-    buy((t, m) => t >= 210 && m >= 120, () => {
-      const rep = placeAt("replica", 18, -6);
-      createConnection(rep.id, db.id);
-      addBackend(rep);
-    });
-    buy((t, m) => t >= 150 && m >= 100, () => {
-      wireServerless(placeAt("serverless", 0, -22));
-    });
-    // An SQS-fed ASG lane + a DLQ over the whole serving tier: the
-    // nothing_lost drains accrue here organically.
-    let sqs = null;
-    let asg = null;
-    buy((t, m) => t >= 90 && m >= 200, () => {
-      sqs = placeAt("sqs", -2, 20);
-      asg = placeAt("compute", 6, 26);
-      createConnection(alb.id, sqs.id);
-      createConnection(sqs.id, asg.id);
-      createConnection(asg.id, nosql.id);
-      createConnection(asg.id, db.id);
-      createConnection(asg.id, s3.id);
-      toggleAutoscaling(asg);
-    });
-    buy((t, m) => t >= 120 && m >= 80, () => {
-      const dlq = placeAt("dlq", 0, 32);
-      createConnection(sl1.id, dlq.id);
-      createConnection(sl2.id, dlq.id);
-      if (asg) createConnection(asg.id, dlq.id);
-    });
-    // NO AI layer, deliberately: owning a GPU adds the 25% AI Hype Wave to
-    // the shift rotation (requiresService: "gpu"), and at late-game 58+ rps
-    // that is ~14.5/s INFERENCE against what even three tier-1 GPUs serve
-    // (~8.9/s) — the measured death spiral (expiries at -1 each). The
-    // GPU-less 3% base bleed is strictly smaller than the success flow at
-    // this scale. megawatt is proven on the L24 replay instead.
-    buy((t, m) => t >= 300 && m >= 100, () => {
-      const waf3 = placeAt("waf", -28, 0);
-      createConnection("internet", waf3.id);
-      for (const a of albs) createConnection(waf3.id, a.id);
-    });
-    buy((t, m) => t >= 500 && m >= 150, () => {
-      wireServerless(placeAt("serverless", 0, 20));
-    });
-    buy((t, m) => t >= 350 && m >= 250, () => { nosql.upgrade(); });
-    buy((t, m) => t >= 600 && m >= 350, () => { db.upgrade(); nosql.upgrade(); });
-
-    // Deterministic random-event schedule through the REAL trigger/end
-    // sites: one event per minute, 15 game-seconds each, cycling all four
-    // types — denser than the live 30%-per-30s roll.
-    const EVENTS = ["TRAFFIC_BURST", "SERVICE_OUTAGE", "COST_SPIKE", "CAPACITY_DROP"];
-    let nextEventAt = 75;
-    let eventEndAt = -1;
-    let eventIdx = 0;
-
-    const dt = 0.1;
-    let playerAcc = 0;
-    let dead = false;
-    let scoreAt900 = 0;
-    let slExtra = 0;
-    let nextSlAt = 0;
-    for (let i = 0; i < 10000; i++) {
-      survivalFrame(dt);
-      const t = STATE.elapsedGameTime;
-
-      if (t >= nextEventAt && eventEndAt < 0) {
-        triggerRandomEvent(EVENTS[eventIdx % EVENTS.length]);
-        eventIdx++;
-        eventEndAt = t + 15;
-      }
-      if (eventEndAt > 0 && t >= eventEndAt) {
-        endRandomEvent();
-        eventEndAt = -1;
-        nextEventAt = t + 45;
-      }
-
-      playerAcc += dt;
-      if (playerAcc >= 1) {
-        playerAcc = 0;
-        for (const st of steps) {
-          if (!st.done && st.when(t, STATE.money)) {
-            st.fn();
-            st.done = true;
-          }
-        }
-        // Standing rule — the 3x TRAFFIC_BURST answer: overprovision the
-        // elastic tier from t=300, one serverless a minute while rich.
-        if (t >= 300 && STATE.money >= 400 && slExtra < 8 && t >= nextSlAt) {
-          wireServerless(placeAt("serverless", 30 + slExtra * 8, 20));
-          slExtra++;
-          nextSlAt = t + 45;
-        }
-        for (const s of STATE.services) {
-          if (s.health < 55) s.repair();
-        }
-      }
-
-      if (t >= 900 && scoreAt900 === 0) scoreAt900 = STATE.score.total;
-      if (STATE.reputation <= 0 || STATE.money <= -1000) {
-        dead = true;
-        break;
-      }
-    }
+    const { dead, scoreAt900 } = playMarathon();
 
     // The proof: alive past 900s (the game-over line never crossed), with
     // the 2x upkeep wall at t=600 long behind. Calibration: rep holds ~100
@@ -664,6 +715,42 @@ describe("survival marathon — quarter_hour + high_score_200k proven at 900s", 
     // ...and the scheduled SERVICE_OUTAGE events are survived at rep >= 90.
     expect(STATE.resilience.outages).toBeGreaterThan(0);
     expect(achievements.isUnlocked("failover_proven")).toBe(true);
+  }, 120000);
+});
+
+// The On Call re-proof (v3.2 phase B, B10): the same seed, build and event
+// schedule with the pager on (the ?oncall=1 preview switch), PagerBot
+// answering every page, and the one On Call answer a veteran adds, a second
+// CDN (see its step). Of the schedule's four events only TRAFFIC_BURST runs:
+// the other three are refused at the real trigger site. Measured over seeds
+// 101-108 (2026-12-08): alive at 1000 s on all 8, score at 900 s 213.5k-
+// 219.7k, reputation floor 64-88, 16-19 pages, none crashed. Without the
+// second CDN 6 of 8: seeds 103 and 106 end at 775 s and 755 s, each within
+// ten seconds of Node down on the one CDN.
+describe("survival marathon under On Call — quarter_hour + high_score_200k with PagerBot", () => {
+  it("the veteran build, a second CDN, the pager on and PagerBot answering, survives to 900s+ past 200k", () => {
+    const { dead, scoreAt900, minRep, decisions, eventsFired } = playMarathon({ onCall: true });
+    console.log(
+      `On Call marathon: ${dead ? "dead" : "alive"} at ${STATE.elapsedGameTime.toFixed(1)} s,` +
+        ` score at 900 s ${Math.round(scoreAt900)}, min reputation ${minRep.toFixed(1)},` +
+        ` pages ${STATE.pager.stats.opened} opened / ${STATE.pager.stats.fixed} fixed /` +
+        ` ${STATE.pager.stats.crashes} crashes, decisions ${decisions.length}` +
+        ` (${[...new Set(decisions.map((d) => d.kind))].join(", ")}), events ${eventsFired.join(" ")}`
+    );
+    // It really ran On Call: the pager paged, PagerBot answered, and of the
+    // schedule's four event types only the burst ever ran.
+    expect(STATE.pager.enabled).toBe(true);
+    expect(STATE.pager.stats.opened).toBeGreaterThan(0);
+    expect(decisions.length).toBeGreaterThan(0);
+    expect(eventsFired.length).toBeGreaterThan(0);
+    expect(new Set(eventsFired)).toEqual(new Set(["TRAFFIC_BURST"]));
+
+    // The proof, as in Classic: alive past 900 s, past 200k by then.
+    expect(dead).toBe(false);
+    expect(STATE.elapsedGameTime).toBeGreaterThan(900);
+    expect(achievements.isUnlocked("quarter_hour")).toBe(true);
+    expect(scoreAt900).toBeGreaterThan(200000);
+    expect(achievements.isUnlocked("high_score_200k")).toBe(true);
   }, 120000);
 });
 

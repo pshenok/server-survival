@@ -22,9 +22,10 @@
 //   L25 (300 s, nine prebuilt):      2134 -> 1801
 // against a moneyBelow floor of -500 in both. Both levels are lost on
 // reputation, which a cost spike does not touch.
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { STATE, CONFIG, resetWorld, place } from "../helpers/sim-world.mjs";
 import { getUpkeepMultiplier } from "../../src/core/actions.js";
+import { endRandomEvent, triggerRandomEvent } from "../../src/core/events.js";
 
 describe("a cost spike costs money in every mode that can raise its banner", () => {
     beforeEach(() => resetWorld({ gameMode: "campaign" }));
@@ -82,5 +83,38 @@ describe("a cost spike costs money in every mode that can raise its banner", () 
         resetWorld({ gameMode: "survival" });
         expect(STATE.intervention.costMultiplier).toBe(1.0);
         expect(STATE.intervention.trafficBurstMultiplier).toBe(1.0);
+    });
+});
+
+// On Call (v3.2 phase B, B10) retires COST_SPIKE from Survival: with the
+// pager on, Survival's random events are TRAFFIC_BURST only. Everything above
+// is Classic's and stays true there, and in campaign levels 14 and 25.
+describe("On Call retires the cost spike from Survival, and only from Survival", () => {
+    afterEach(() => {
+        if (STATE.intervention?.activeEvent) endRandomEvent();
+    });
+
+    it("in an On Call run the spike never starts, so the meter never doubles", () => {
+        resetWorld({ gameMode: "survival" });
+        STATE.pager.enabled = true;
+        triggerRandomEvent("COST_SPIKE", 30000);
+        expect(STATE.intervention.activeEvent).toBe(null);
+        expect(getUpkeepMultiplier()).toBe(1.0);
+    });
+
+    it("Classic Survival and the campaign still get it, and are charged for it", () => {
+        for (const gameMode of ["survival", "campaign"]) {
+            resetWorld({ gameMode });
+            expect(STATE.pager.enabled, gameMode).toBe(false);
+            triggerRandomEvent("COST_SPIKE", 30000);
+            expect(STATE.intervention.activeEvent, gameMode).toBe("COST_SPIKE");
+            expect(getUpkeepMultiplier(), gameMode).toBe(2.0);
+            endRandomEvent();
+        }
+        // A campaign run with the pager forced on is still not On Call.
+        resetWorld({ gameMode: "campaign" });
+        STATE.pager.enabled = true;
+        triggerRandomEvent("COST_SPIKE", 30000);
+        expect(getUpkeepMultiplier()).toBe(2.0);
     });
 });
