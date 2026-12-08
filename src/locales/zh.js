@@ -1031,6 +1031,8 @@ export const ZH_TRANSLATIONS = {
     "oncall_down_warning_title": "告警 · {type} 健康检查失败",
     "oncall_down_warning_body": "健康检查失败：{n}/{total}。{s} 秒后移出轮询。",
     "oncall_down_in_place": "{type} 正在原地修复，不离开轮询。{s} 秒后完成。",
+    "oncall_down_healthy": "健康的 {type}：{n}/{m}",
+    "oncall_down_next_time": "下次：多一个 {type}，这就是免费的。",
     "oncall_repair_now": "立即修复 · ${cost}",
     "oncall_repair_slow": "慢速修复 · 免费 · {s} 秒",
     "oncall_repair_no_money": "资金不足：立即修复需要 ${cost}。",

@@ -1031,6 +1031,8 @@ export const NE_TRANSLATIONS = {
     "oncall_down_warning_title": "पेज · {type} हेल्थ चेकमा असफल हुँदैछ",
     "oncall_down_warning_body": "हेल्थ चेक असफल: {total} मध्ये {n}। {s}s मा रोटेशनबाट हटाइन्छ।",
     "oncall_down_in_place": "{type} रोटेशनमै रहँदै मर्मत हुँदैछ। {s}s मा सकिन्छ।",
+    "oncall_down_healthy": "स्वस्थ {type}: {m} मध्ये {n}",
+    "oncall_down_next_time": "अर्को पटक: दोस्रो {type} नोड भए यो निःशुल्क हुन्छ।",
     "oncall_repair_now": "अहिले मर्मत · ${cost}",
     "oncall_repair_slow": "बिस्तारै मर्मत · निःशुल्क · {s}s",
     "oncall_repair_no_money": "पैसा पुगेन: अहिले मर्मत गर्न ${cost} लाग्छ।",

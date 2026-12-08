@@ -1014,6 +1014,8 @@ export const UK_TRANSLATIONS = {
     "oncall_down_warning_title": "ВИКЛИК · {type} не проходить перевірки стану",
     "oncall_down_warning_body": "Провалено перевірок: {n} з {total}. Виведуть з ротації за {s} с.",
     "oncall_down_in_place": "{type} ремонтують на місці, без виведення з ротації. Готово за {s} с.",
+    "oncall_down_healthy": "Справних {type}: {n} з {m}",
+    "oncall_down_next_time": "Наступного разу другий вузол {type} зробить це безкоштовним.",
     "oncall_repair_now": "Полагодити зараз · ${cost}",
     "oncall_repair_slow": "Лагодити повільно · безкоштовно · {s} с",
     "oncall_repair_no_money": "Бракує грошей: терміновий ремонт коштує ${cost}.",

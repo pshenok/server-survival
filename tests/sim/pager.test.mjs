@@ -227,6 +227,13 @@
 //     numbers): the other three SEEDS and 16 more, and ScriptBot answering
 //     at 15 s (the C7 table below)
 //
+// C8 (phase C unit 8: the blast radius on the Node down card, decision 3)
+// changes no sim code and re-runs no table: the card's count ("Healthy
+// Compute: 1 of 2") and its "Next time" line are pinned in
+// tests/sim/oncall-ui.test.mjs. The count reads the board the
+// way hasRedundantSibling (tests/helpers/survival-run.mjs) does, and those
+// tests check that the two agree.
+//
 // ---------------------------------------------------------------------------
 // GO/NO-GO, measured 2026-12-08 on the survival-run harness (real resetGame,
 // animate()'s frame order, dt 0.1, Math.random pinned per seed), the first 5

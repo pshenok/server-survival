@@ -1031,6 +1031,8 @@ export const KO_TRANSLATIONS = {
     "oncall_down_warning_title": "호출 · {type} 헬스 체크 실패 중",
     "oncall_down_warning_body": "헬스 체크 실패: {total}회 중 {n}회. {s}초 후 로테이션에서 제외됩니다.",
     "oncall_down_in_place": "{type} 무중단 수리 중. {s}초 후 완료됩니다.",
+    "oncall_down_healthy": "정상 {type}: {m}개 중 {n}개",
+    "oncall_down_next_time": "다음에는 두 번째 {type} 노드가 있으면 무료입니다.",
     "oncall_repair_now": "지금 수리 · ${cost}",
     "oncall_repair_slow": "천천히 수리 · 무료 · {s}초",
     "oncall_repair_no_money": "돈이 부족합니다: 지금 수리 비용 ${cost}.",

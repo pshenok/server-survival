@@ -1031,6 +1031,8 @@ export const RU_TRANSLATIONS = {
     "oncall_down_warning_title": "ВЫЗОВ · {type} не проходит проверки состояния",
     "oncall_down_warning_body": "Провалено проверок: {n} из {total}. Выведут из ротации через {s} с.",
     "oncall_down_in_place": "{type} чинится на месте, не выходя из ротации. Готово через {s} с.",
+    "oncall_down_healthy": "Исправных {type}: {n} из {m}",
+    "oncall_down_next_time": "В следующий раз второй узел {type} сделает это бесплатным.",
     "oncall_repair_now": "Починить сейчас · ${cost}",
     "oncall_repair_slow": "Чинить медленно · бесплатно · {s} с",
     "oncall_repair_no_money": "Не хватает денег: срочный ремонт стоит ${cost}.",
