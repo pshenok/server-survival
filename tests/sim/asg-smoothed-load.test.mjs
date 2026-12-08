@@ -319,7 +319,7 @@ describe("queue pressure is the same second signal in survival", () => {
 
 describe("smoothedLoad follows the ready fleet, in every mode", () => {
   for (const mode of ["survival", "campaign", "sandbox"]) {
-    it(`${mode}: a boot that becomes ready divides it, a retire multiplies it`, () => {
+    it(`${mode}: each boot that becomes ready divides it by the new fleet size`, () => {
       const c = asgIn(mode);
       // Mid-band in every mode's rules, so nothing scales while we look.
       pin(c, { smoothed: 0.4, total: 0.5 });
