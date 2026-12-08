@@ -149,9 +149,13 @@
 // the node is back. Paying is the way to make that shorter. (A front door
 // that is the only one of its type still receives its traffic, the entry
 // picker's no-alternative rule in core/actions.js, and fails it: a dead
-// front door is closed, not open.)
+// front door is closed, not open. The CDN is the one exception, phase C
+// unit 4: it is a shortcut for STATIC, not a door of its own, so a pulled
+// CDN is skipped and STATIC takes the DNS/WAF path, as with Classic's
+// SERVICE_OUTAGE. A pulled lone WAF still fails what reaches it, and READ,
+// WRITE and MALICIOUS never go to a CDN.)
 //
-// How it reaches the simulation (three hooks, all no-ops for a node without
+// How it reaches the simulation (four hooks, all no-ops for a node without
 // a page, so campaign and sandbox are untouched by construction; the pager
 // only ever opens pages in survival):
 //   - Service.getEffectiveCapacity() asks pagerCapacityUnits(): the node's
@@ -163,6 +167,11 @@
 //     offline: `page.offline`, a DEDICATED flag like the GPU's modelLoading,
 //     never isDisabled, which the random-event system re-enables at will.
 //   - Service.update()'s SQS pull loop does not pull into an offline node.
+//   - routeRequestToEntry()'s STATIC step (core/actions.js) skips a CDN
+//     whose page has it offline (phase C unit 4), so STATIC enters by the
+//     DNS/WAF path instead; isRoutable alone would not do it, since the
+//     entry picker falls back to a lone CDN that is not routable. No other
+//     step changes.
 //
 // State: STATE.pager (plain data, so a save stays serializable; resetPager()
 // rebuilds it on resetGame and on loadGameState, and restorePager() puts a

@@ -137,8 +137,21 @@ function routeRequestToEntry(req, type) {
 
     // 1. Prefer CDN for STATIC traffic (edge cache sits even in front of DNS
     //    for static content).
+    //    A CDN the On Call pager has PULLED from rotation (a Node down page,
+    //    service.page.offline; src/sim/pager.js) is skipped here, and only
+    //    here: STATIC then takes the DNS/WAF path below, as it does when
+    //    Classic's SERVICE_OUTAGE disables the CDN. The edge cache is a
+    //    shortcut for one traffic type, not the site's only door, so a dead
+    //    one is routed around. A pulled front door that is the only one of
+    //    its type (a lone WAF) still gets the traffic that has no other door
+    //    and fails it (pickEntryNode's no-alternative rule): READ, WRITE and
+    //    MALICIOUS never come this way, so they never reach the CDN. Classic
+    //    never has a page, so the filter keeps every CDN there.
     if (type === "STATIC") {
-        target = pickEntryNode(entryNodes, "cdn");
+        target = pickEntryNode(
+            entryNodes.filter((s) => !s?.page?.offline),
+            "cdn"
+        );
     }
 
     // 2. GeoDNS (#198) is the front-most distributor: if one is wired to the
