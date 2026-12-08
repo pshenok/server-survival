@@ -619,6 +619,7 @@ export const UK_TRANSLATIONS = {
     "fail_inference": "AI-інференс",
     "fail_slo_timeout": "Дедлайн перевищено",
     "fail_gpu_only": "GPU обслуговують лише інференс",
+    "fail_oom": "Памʼять вичерпано",
     "soft_bad_answer": "Погана відповідь",
     "soft_slow": "Повільно",
     "goodput_label": "ГУДПУТ (30 с)",

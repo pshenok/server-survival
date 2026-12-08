@@ -61,6 +61,12 @@ export const FAIL_REASONS = {
     SLO_TIMEOUT: "fail_slo_timeout",
     GPU_ONLY: "fail_gpu_only",
 
+    // On Call (v3.2): a request that was on a node, or on its way to it, when
+    // an ignored memory leak crashed it (src/sim/pager.js). The pager's one
+    // failure reason: a Restart kills nothing, and a crash kills everything
+    // on the node at once, so this is never a load roll.
+    OOM: "fail_oom",
+
     // Security / load shedding
     BREACH: "fail_breach",
     THROTTLED: "fail_throttled",

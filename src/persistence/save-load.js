@@ -6,6 +6,7 @@
 import { STATE } from "../state.js";
 import { resetMetrics } from "../core/metrics.js";
 import { resetResilience } from "../sim/circuit-breaker.js";
+import { resetPager } from "../sim/pager.js";
 import { i18n } from "../i18n.js";
 import { renderModeTitle } from "../ui/mode-title.js";
 import { applyToolbarGating } from "../ui/toolbar.js";
@@ -277,6 +278,10 @@ function loadGameState(saveData = null) {
         // carried over from a run the player walked away from.
         resetMetrics();
         resetResilience();
+        // The On Call pager likewise: a save holds no live page yet, so a
+        // loaded run starts with none open, its next slot counted from the
+        // restored clock (elapsedGameTime is set above), not the old run's.
+        resetPager();
 
         window.campaign?.exit();
         STATE.campaign.level = null;

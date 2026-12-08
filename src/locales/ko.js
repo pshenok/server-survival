@@ -646,6 +646,7 @@ export const KO_TRANSLATIONS = {
     "fail_inference": "AI 추론",
     "fail_slo_timeout": "기한 초과",
     "fail_gpu_only": "GPU는 추론만 처리합니다",
+    "fail_oom": "메모리 부족",
     "soft_bad_answer": "잘못된 답변",
     "soft_slow": "늦은 응답",
     "goodput_label": "유효 처리량 (30초)",

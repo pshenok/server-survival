@@ -6,6 +6,7 @@ import { STATE } from "../../src/state.js";
 import { CONFIG } from "../../src/config.js";
 import { createConnection, createService } from "../../src/sim/topology.js";
 import { resetResilience } from "../../src/sim/circuit-breaker.js";
+import { resetPager } from "../../src/sim/pager.js";
 import { recomputePower } from "../../src/sim/power.js";
 
 export { STATE, CONFIG };
@@ -72,6 +73,7 @@ export function resetWorld({ money = 100000, gameMode = "sandbox" } = {}) {
   }
 
   resetResilience(); // mirrors resetGame() (#196 session counters)
+  resetPager(); // mirrors resetGame() too: no page outlives the board
 
   STATE.campaign.active = false;
   if (globalThis.window?.campaign) globalThis.window.campaign.active = false;

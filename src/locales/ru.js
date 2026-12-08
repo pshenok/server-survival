@@ -646,6 +646,7 @@ export const RU_TRANSLATIONS = {
     "fail_inference": "AI Инференс",
     "fail_slo_timeout": "Дедлайн истёк",
     "fail_gpu_only": "GPU обслуживают только инференс",
+    "fail_oom": "Память исчерпана",
     "soft_bad_answer": "Плохой ответ",
     "soft_slow": "Поздний ответ",
     "goodput_label": "ГУДПУТ (30 с)",

@@ -52,6 +52,15 @@
 // of seconds elapsed; ctx.decide(kind) records one player decision with its
 // time, so a later unit can report decisions per 10 minutes without each bot
 // inventing its own counter.
+//
+// The On Call pager (src/sim/pager.js, phase A unit 5) is ticked where
+// animate() ticks it, after the random events. It is OFF in the game until
+// its UI lands (CONFIG.pager.enabled), so a run follows the game unless it
+// says otherwise: `pager: true` turns it on for that run only (after the
+// reset, through STATE.pager.enabled), `pager: false` forces it off, and
+// leaving it out keeps whatever the game's reset chose. Two players ship
+// here: IdleBot, who never touches the board, and PagerBot, who answers
+// every page.
 
 import { STATE, CONFIG, resetWorld } from "./sim-world.mjs";
 import {
@@ -71,6 +80,7 @@ import {
 } from "../../src/core/events.js";
 import { getAutoRepairUpkeep, processAutoRepair } from "../../src/core/economy.js";
 import { metricsTick } from "../../src/core/metrics.js";
+import { replaceNode, restartNode, updatePager } from "../../src/sim/pager.js";
 
 export { STATE, CONFIG };
 
@@ -83,9 +93,34 @@ export const SURVIVAL_DT = 0.1;
 export const GAME_OVER_REPUTATION = 0;
 export const GAME_OVER_MONEY = -1000;
 
-// The player who never touches the board. Later units plug PagerBot in
-// beside it.
+// The player who never touches the board.
 export const IdleBot = () => {};
+
+// How long PagerBot takes to answer a page, in game seconds after it opens.
+// The plan asks for "within 10 s of the warning"; 5 s is the middle of that
+// window, and a FIXED delay keeps the bot from drawing on Math.random, so an
+// IdleBot run and a PagerBot run of one seed share every draw up to the
+// first fix.
+export const PAGER_BOT_REACT_SEC = 5;
+
+// The player who answers every page, the plan's way: Restart when the paged
+// node is an ASG fleet of 2+ ready instances (a rolling restart is free and
+// keeps the node routable, though the instances left must carry the load:
+// see the go/no-go notes in tests/sim/pager.test.mjs), otherwise Replace (no
+// downtime, the build price), and Restart anyway when Replace is not
+// affordable. One decision per fix, recorded through ctx.decide.
+export function PagerBot(state, ctx) {
+  for (const page of [...(state.pager?.pages || [])]) {
+    if (page.phase === "restarting") continue;
+    if (state.elapsedGameTime - page.openedAt < PAGER_BOT_REACT_SEC - 1e-6) continue;
+    const service = state.services.find((s) => s.id === page.serviceId);
+    if (!service) continue;
+    const fleet = service.asgEnabled && (service.instances || 1) >= 2;
+    if (fleet && restartNode(service)) ctx.decide("restart");
+    else if (!fleet && replaceNode(service)) ctx.decide("replace");
+    else if (restartNode(service)) ctx.decide("restart");
+  }
+}
 
 /**
  * One frame of animate()'s simulation work, in animate()'s order.
@@ -126,6 +161,7 @@ export function survivalFrame(dt = SURVIVAL_DT) {
   updateInferenceStaging();
   updateTrafficShift(dt);
   updateRandomEvents(dt);
+  updatePager(dt);
   processAutoRepair(dt);
   metricsTick(dt);
 
@@ -165,6 +201,7 @@ export function startSurvivalRun({
   mix = REFERENCE_MIX,
   money = CONFIG.survival.startBudget,
   autoRepair = false,
+  pager,
 } = {}) {
   // resetWorld destroys the last run's entities properly (resetGame only
   // drops them from the scene groups); resetGame then applies the real
@@ -176,6 +213,7 @@ export function startSurvivalRun({
   STATE.animationId = prevAnimationId || 1;
   resetGame("survival");
   STATE.animationId = prevAnimationId;
+  if (pager !== undefined) STATE.pager.enabled = !!pager;
   // resetGame parks the clock at timeScale 0, as a real run waits for Play.
   // The breaker, autoscaler and metrics freeze at 0, so press Play.
   STATE.timeScale = 1;
@@ -218,6 +256,8 @@ export function startSurvivalRun({
  *   failuresPerMin      failures / minutes played
  *   failuresByMinute    failures in each game minute, [0] = 0:00-0:59
  *   decisions           [{ t, kind }] recorded by the bot through ctx.decide
+ *   pages               the pager's run tally: { opened, fixed, fixSecTotal,
+ *                       crashes } (all 0 while the pager is off)
  */
 export function runSurvival({
   seed = 0x5eed,
@@ -226,6 +266,7 @@ export function runSurvival({
   mix = REFERENCE_MIX,
   money = CONFIG.survival.startBudget,
   autoRepair = false,
+  pager,
   bot = null,
   onFrame = null,
 } = {}) {
@@ -235,6 +276,7 @@ export function runSurvival({
     mix,
     money,
     autoRepair,
+    pager,
   });
   try {
     const dt = SURVIVAL_DT;
@@ -300,6 +342,7 @@ export function runSurvival({
       score: STATE.score.total,
       peakRPS,
       decisions,
+      pages: { ...STATE.pager.stats },
     };
   } finally {
     restoreRandom();
