@@ -850,9 +850,22 @@ export const CONFIG = {
   // runs in that tab. It stays false here: Classic Survival plays as before.
   pager: {
     enabled: false,
+    // THE UNLOCK SCHEDULE (phase B unit 10): a leak from 3:00 (unlockSec, the
+    // first slot), Node down from 5:00 (down.unlockSec), two pages at once
+    // from 10:00 (twoAtOnceSec), and never two pages on one node.
     unlockSec: 180, // the first page arrives at 3:00 (a leak; Node down from down.unlockSec)
     minIntervalSec: 60, // then one every 60-80 s, drawn from Math.random
     maxIntervalSec: 80,
+    // From 10:00 a slot opens TWO pages at once, on two different nodes
+    // (when two qualify); before it, one. Infinity keeps one per slot.
+    twoAtOnceSec: 600,
+    // The random events Survival keeps while On Call is on: TRAFFIC_BURST
+    // only, because load should come and go. COST_SPIKE, CAPACITY_DROP and
+    // SERVICE_OUTAGE do not fire (Node down replaces the outage); the roll
+    // that would have picked one of them passes quietly, so the burst keeps
+    // its Classic rate. Classic Survival and campaign levels 14 and 25 keep
+    // all four of survival.randomEvents.types (core/events.js).
+    randomEventTypes: ["TRAFFIC_BURST"],
     // The share of slots each page kind gets once both are unlocked and both
     // have a node to land on (a kind with no candidate node sits the slot
     // out). Relative weights; 0 takes a kind out of the schedule.
@@ -1058,6 +1071,8 @@ export const CONFIG = {
       minInterval: 15, // Events can happen very rapidly
       maxInterval: 45, // Frequent events keep players engaged
       checkInterval: 30, // How often to check for triggering events
+      // Classic Survival and campaign levels 14 and 25. With On Call on,
+      // only pager.randomEventTypes of these fire.
       types: ["COST_SPIKE", "CAPACITY_DROP", "TRAFFIC_BURST", "SERVICE_OUTAGE"],
       events: [
         {

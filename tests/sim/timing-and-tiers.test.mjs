@@ -183,6 +183,29 @@ describe("random events expire on game time, not the wall clock (#242)", () => {
     expect(STATE.intervention.activeEvent).toBe(null);
     expect(db.isDisabled).toBe(false);
   });
+
+  it("On Call (v3.2 B10): the burst, the one event left, expires on game time; a cost spike never starts", () => {
+    // The tests above are Classic's (the pager off). With On Call on, only
+    // TRAFFIC_BURST fires, and it keeps the same game-time deadline.
+    STATE.pager.enabled = true;
+    STATE.elapsedGameTime = 100;
+    triggerRandomEvent("COST_SPIKE", 30000);
+    expect(STATE.intervention.activeEvent).toBe(null);
+    expect(STATE.intervention.costMultiplier).toBe(1.0);
+
+    triggerRandomEvent("TRAFFIC_BURST", 30000);
+    expect(STATE.intervention.activeEvent).toBe("TRAFFIC_BURST");
+    const realStart = Date.now();
+    while (Date.now() - realStart < 25) updateRandomEvents(0);
+    expect(STATE.intervention.activeEvent).toBe("TRAFFIC_BURST");
+    STATE.elapsedGameTime = 129.9;
+    updateRandomEvents(0);
+    expect(STATE.intervention.activeEvent).toBe("TRAFFIC_BURST");
+    STATE.elapsedGameTime = 130.1;
+    updateRandomEvents(0);
+    expect(STATE.intervention.activeEvent).toBe(null);
+    expect(STATE.intervention.trafficBurstMultiplier).toBe(1.0);
+  });
 });
 
 // ------------------------------------------------- session boundary (restart)
