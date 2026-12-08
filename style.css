@@ -783,6 +783,28 @@ body.event-active {
   color: #67e8f9;
 }
 
+/* A Node down card's blast radius (phase C unit 8): "Healthy Compute: 1 of
+   2", the count an alarm shows, in the muted grey of a reading, under the
+   body. Then, once, for 6 s after a pull that left no healthy node of the
+   type, "Next time: a second Compute makes this free." in amber. Neither sets
+   a display, so their [hidden] attribute hides them. */
+.oc-count {
+  margin: -0.125rem 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #9ca3af;
+  font-variant-numeric: tabular-nums;
+}
+
+.oc-next {
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #fcd34d;
+}
+
 /* A label stays on one line; when both do not fit side by side the second
    button wraps under the first and each takes the full width. */
 .oc-actions {
@@ -952,6 +974,17 @@ body.event-active {
 }
 
 .oc-chip:not(.oc-open):not(.oc-done) .oc-detail {
+  display: none;
+}
+
+/* A folded chip still shows the "Next time" line for its 6 s (.oc-next-on),
+   and nothing else of its detail, so the lesson reaches a phone player who
+   has not opened the chip. */
+.oc-chip.oc-next-on:not(.oc-open):not(.oc-done) .oc-detail {
+  display: block;
+}
+
+.oc-chip.oc-next-on:not(.oc-open):not(.oc-done) .oc-detail > :not(.oc-next) {
   display: none;
 }
 

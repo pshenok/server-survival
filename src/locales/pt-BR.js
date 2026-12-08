@@ -1031,6 +1031,8 @@ export const PT_BR_TRANSLATIONS = {
     "oncall_down_warning_title": "ALERTA · {type} está falhando nos health checks",
     "oncall_down_warning_body": "Health checks falhando: {n} de {total}. Sai da rotação em {s}s.",
     "oncall_down_in_place": "{type} está sendo reparado sem sair da rotação. Pronto em {s}s.",
+    "oncall_down_healthy": "{type} saudáveis: {n} de {m}",
+    "oncall_down_next_time": "Da próxima vez: um segundo nó {type} deixa isso grátis.",
     "oncall_repair_now": "Reparar agora · ${cost}",
     "oncall_repair_slow": "Reparar devagar · grátis · {s}s",
     "oncall_repair_no_money": "Dinheiro insuficiente: reparar agora custa ${cost}.",

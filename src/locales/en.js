@@ -1032,6 +1032,8 @@ export const EN_TRANSLATIONS = {
     "oncall_down_warning_title": "PAGE · {type} is failing health checks",
     "oncall_down_warning_body": "Health checks failing: {n} of {total}. Pulled from rotation in {s}s.",
     "oncall_down_in_place": "{type} is being repaired in place. Done in {s}s.",
+    "oncall_down_healthy": "Healthy {type}: {n} of {m}",
+    "oncall_down_next_time": "Next time: a second {type} makes this free.",
     "oncall_repair_now": "Repair now · ${cost}",
     "oncall_repair_slow": "Repair slowly · free · {s}s",
     "oncall_repair_no_money": "Not enough money: Repair now costs ${cost}.",

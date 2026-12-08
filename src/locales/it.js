@@ -1031,6 +1031,8 @@ export const IT_TRANSLATIONS = {
     "oncall_down_warning_title": "AVVISO · {type} non supera gli health check",
     "oncall_down_warning_body": "Health check falliti: {n} su {total}. Fuori dalla rotazione tra {s}s.",
     "oncall_down_in_place": "{type} in riparazione senza uscire dalla rotazione. Fatto tra {s}s.",
+    "oncall_down_healthy": "{type} in salute: {n} su {m}",
+    "oncall_down_next_time": "La prossima volta: un secondo nodo {type} lo rende gratis.",
     "oncall_repair_now": "Ripara ora · ${cost}",
     "oncall_repair_slow": "Ripara piano · gratis · {s}s",
     "oncall_repair_no_money": "Soldi insufficienti: riparare ora costa ${cost}.",

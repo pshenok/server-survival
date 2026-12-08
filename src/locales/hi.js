@@ -1066,6 +1066,8 @@ export const HI_TRANSLATIONS = {
     "oncall_down_warning_title": "पेज · {type} हेल्थ चेक में फेल हो रहा है",
     "oncall_down_warning_body": "हेल्थ चेक फेल: {total} में से {n}। {s}s में रोटेशन से हटा दिया जाएगा।",
     "oncall_down_in_place": "{type} की रिपेयर रोटेशन में रहते हुए चल रही है। {s}s में पूरी।",
+    "oncall_down_healthy": "स्वस्थ {type}: {m} में से {n}",
+    "oncall_down_next_time": "अगली बार: दूसरा {type} नोड होने पर यह मुफ़्त होगा।",
     "oncall_repair_now": "अभी रिपेयर · ${cost}",
     "oncall_repair_slow": "धीरे रिपेयर · मुफ़्त · {s}s",
     "oncall_repair_no_money": "पैसे कम हैं: अभी रिपेयर में ${cost} लगेंगे।",

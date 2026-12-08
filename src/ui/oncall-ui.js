@@ -34,6 +34,22 @@
 // that was pulled keeps "is down". The card does not say whether the free
 // repair is free of failures too: that is the board's answer, read off the
 // board.
+// THE BLAST RADIUS (phase C unit 8, decision 3 of the phase C plan): the card
+// carries the count an alarm shows, never the answer. Under the body, in every
+// open phase, "Healthy Compute: 1 of 2" (healthyCount): of the nodes of the
+// paged node's type that share an upstream with it (a node, or the Internet,
+// wired to both), itself included, how many are in rotation with no page of
+// their own, counted the way the headless harness counts a spare sibling
+// (tests/helpers/survival-run.mjs hasRedundantSibling: routable, unpaged, the
+// same upstream). The paged node counts while it is still in rotation (its
+// warning, a repair in place), as a load balancer keeps a target healthy until
+// its last failed probe: a lone node reads 1 of 1 in its warning and 0 of 1
+// once pulled. Nothing says which button to press. And once, after a pull
+// the card saw happen with no healthy sibling left (count 0), the line
+// "Next time: a second Compute makes this free." shows for NEXT_TIME_SEC (6
+// real seconds, like the result line), also on a folded phone chip, and on
+// the result line if the page closes inside them; a card that first meets
+// its page already pulled (a loaded save) never shows it.
 // Every button calls the pager's own function. When a page closes as fixed
 // the card stays RESULT_SEC longer with "Fixed in {s}s" and then leaves; a
 // page dropped with its node (demolished) takes its card at once. The game
@@ -108,6 +124,7 @@ import { i18n } from "../i18n.js";
 // module has evaluated.
 import { NODE_LABEL_KEYS } from "./node-labels.js";
 import { isPanning, panCameraToward } from "../input/handlers.js";
+import { isRoutable } from "../sim/circuit-breaker.js";
 import {
     buyRunbook,
     canRepairNow,
@@ -132,6 +149,9 @@ const MAX_CARDS = 3;
 // end, in real seconds.
 const RESULT_SEC = 2.5;
 const LEAVE_SEC = 0.35;
+// How long the "Next time" line stays after a pull with no healthy sibling
+// (THE BLAST RADIUS in the header), in real seconds.
+const NEXT_TIME_SEC = 6;
 // The camera ease: the share of the way left covered per second (exponential),
 // a snap when this close, and a cap so it can never run on.
 const PAN_RATE = 12;
@@ -262,8 +282,10 @@ function setClasses(node, list) {
 
 /**
  * What a page's card says, in the current locale: { kind, phase, title,
- * type, headType, late, body, held } (and `pulled` on a Node down card:
- * whether its node has left rotation) and one entry per button of its kind,
+ * type, headType, late, body, held } (and on a Node down card `pulled`,
+ * whether its node has left rotation, `count` and `healthy`, the blast
+ * radius and its line, and `nextTime`: see downCardModel) and one entry per
+ * button of its kind,
  * each { label, disabled, reason } (KIND_UI): restart and replace on a leak
  * card, repairNow and repairSlow on a Node down card. `type` is the node's
  * short name; `headType` is what the chip shows beside the title ("" when
@@ -346,12 +368,37 @@ function pageCardModel(page, service) {
     };
 }
 
+/**
+ * The blast radius as the alarm shows it (THE BLAST RADIUS in the header):
+ * { healthy, of } for `service`'s type behind its upstream. `of` is every
+ * node of that type that shares an upstream (a node, or the Internet, wired
+ * to both) with `service`, itself included; `healthy` is those of them that
+ * are routable with no page of their own (the harness's spare sibling), plus
+ * `service` itself while it is routable, its page or not (in its warning and
+ * a repair in place it is still in rotation; pulled, it is not). Reads the
+ * board each call and decides nothing. Exported for tests.
+ */
+function healthyCount(service) {
+    const upstreams = [STATE.internetNode, ...STATE.services.filter((s) => s !== service)].filter((u) =>
+        u?.connections?.includes(service.id)
+    );
+    const siblings = STATE.services.filter(
+        (s) => s !== service && s.type === service.type && upstreams.some((u) => u.connections.includes(s.id))
+    );
+    const healthySiblings = siblings.filter((s) => !s.page && isRoutable(s)).length;
+    return { healthy: healthySiblings + (isRoutable(service) ? 1 : 0), of: siblings.length + 1 };
+}
+
 // A Node down card (see pageCardModel). `pulled` is whether the node has left
-// rotation: false in the warning and through a repair in place.
+// rotation: false in the warning and through a repair in place. `count` is
+// healthyCount() and `healthy` its line; `nextTime` is the line the card
+// shows for NEXT_TIME_SEC after a pull it saw leave no healthy node (the card
+// decides when: see writeOpenCard).
 function downCardModel(page, service) {
     const type = shortName(service);
     const down = CONFIG.pager.down;
     const pulled = !!page.offline;
+    const count = healthyCount(service);
     const s = Math.max(1, Math.ceil(page.left));
     let body;
     if (page.phase === "warning") {
@@ -377,6 +424,9 @@ function downCardModel(page, service) {
         late: "", // heard at once, Monitoring or not: failing checks are loud
         body,
         held: "", // the runbook leaves Node down to the player
+        count,
+        healthy: i18n.t("oncall_down_healthy", { type, n: count.healthy, m: count.of }),
+        nextTime: i18n.t("oncall_down_next_time", { type }),
         repairNow: {
             label: i18n.t("oncall_repair_now", { cost }),
             disabled: !useful || broke,
@@ -462,6 +512,12 @@ function createCard(page) {
     const body = el("p", "oc-body");
     const held = el("p", "oc-held");
     held.hidden = true;
+    // A Node down card's blast radius and its "Next time" line (C8); a leak
+    // card has neither, so its DOM is as it was.
+    const isDown = page.kind === "down";
+    const count = isDown ? el("p", "oc-count") : null;
+    const next = isDown ? el("p", "oc-next") : null;
+    if (next) next.hidden = true;
     const actions = el("div", "oc-actions");
     const reason = el("p", "oc-reason");
     reason.hidden = true;
@@ -475,11 +531,16 @@ function createCard(page) {
         late,
         body,
         held,
+        count,
+        next,
         reason,
         buttons: [],
         open: false,
         wasLate: false, // the last open frame's late title, for the result line
         wasPulled: false, // a Node down page's node had left rotation, likewise
+        sawInRotation: false, // this card drew its node still in rotation
+        sawPull: false, // and then saw the pull (once per page)
+        nextLeft: 0, // real seconds the "Next time" line has left
         done: false,
         doneLeft: 0,
     };
@@ -501,7 +562,7 @@ function createCard(page) {
         rec[`${spec.key}Label`] = label;
         rec.buttons.push({ key: spec.key, el: btn, label });
     }
-    detail.append(late, body, held, actions, reason);
+    detail.append(...[late, body, count, held, next, actions, reason].filter(Boolean));
     root.append(head, detail);
 
     root.addEventListener("click", (e) => {
@@ -523,8 +584,25 @@ function removeCard(rec) {
     cards.delete(rec.page.id);
 }
 
+// The "Next time" line's trigger (THE BLAST RADIUS in the header): the first
+// frame this card draws its node pulled after it drew it in rotation, with
+// no healthy node of its type left behind its upstream. Once per page: a
+// node is pulled at most once in a page's life, and a card that first meets
+// its page already pulled (a loaded save, the test hook) never starts it.
+function notePull(rec, m) {
+    if (!m.pulled) {
+        rec.sawInRotation = true;
+        return;
+    }
+    if (rec.sawPull || !rec.sawInRotation) return;
+    rec.sawPull = true;
+    if (m.count.healthy === 0) rec.nextLeft = NEXT_TIME_SEC;
+}
+
 function writeOpenCard(rec, service, compact) {
     const m = pageCardModel(rec.page, service);
+    if (rec.count) notePull(rec, m);
+    const nextOn = rec.nextLeft > 0;
     setClasses(rec.root, [
         "oc-card",
         `oc-kind-${m.kind}`,
@@ -532,6 +610,7 @@ function writeOpenCard(rec, service, compact) {
         m.late && "oc-card-late",
         compact && "oc-chip",
         compact && rec.open && "oc-open",
+        nextOn && "oc-next-on",
     ]);
     setText(rec.title, m.title);
     setText(rec.type, m.headType);
@@ -544,6 +623,12 @@ function writeOpenCard(rec, service, compact) {
     setText(rec.body, m.body);
     setText(rec.held, m.held);
     rec.held.hidden = !m.held;
+    if (rec.count) {
+        setText(rec.count, m.healthy);
+        rec.count.hidden = false;
+        setText(rec.next, nextOn ? m.nextTime : "");
+        rec.next.hidden = !nextOn;
+    }
     // A disabled button's tooltip is its reason when it has one; the reason
     // line under the buttons shows the first one.
     let reason = "";
@@ -562,17 +647,27 @@ function writeDoneCard(rec, compact) {
     const page = rec.page;
     const service = serviceById(page.serviceId);
     const fixSec = Math.max(1, Math.round((page.closedAt ?? STATE.elapsedGameTime) - page.openedAt));
+    const nextOn = rec.nextLeft > 0;
     setClasses(rec.root, [
         "oc-card",
         `oc-kind-${page.kind}`,
         "oc-done",
         compact && "oc-chip",
         rec.doneLeft <= LEAVE_SEC && "oc-leaving",
+        nextOn && "oc-next-on",
     ]);
     setText(rec.title, pageTitle(page, service, rec.wasLate, rec.wasPulled));
     setText(rec.type, page.kind === "down" ? "" : shortName(service));
     rec.late.hidden = true;
     rec.held.hidden = true;
+    if (rec.count) {
+        // The count is the live alarm's; a "Next time" line started before
+        // the page closed runs out its seconds here (syncOnCallUI keeps the
+        // card that long).
+        rec.count.hidden = true;
+        setText(rec.next, nextOn ? i18n.t("oncall_down_next_time", { type: shortName(service) }) : "");
+        rec.next.hidden = !nextOn;
+    }
     const fixedKey = page.closed === "runbook" ? "oncall_fixed_runbook" : "oncall_fixed";
     setText(rec.body, i18n.t(fixedKey, { s: fixSec }));
     for (const b of rec.buttons) b.el.disabled = true;
@@ -748,7 +843,9 @@ function syncOnCallUI(dt = 1) {
                 continue;
             }
             rec.done = true;
-            rec.doneLeft = RESULT_SEC;
+            // A "Next time" line still running keeps the card until it ends
+            // (its clock ticks this frame too, below).
+            rec.doneLeft = Math.max(RESULT_SEC, rec.nextLeft - step);
         } else {
             rec.doneLeft -= step;
             if (rec.doneLeft <= 0) removeCard(rec);
@@ -773,6 +870,8 @@ function syncOnCallUI(dt = 1) {
         ...shownDone,
     ].sort((a, b) => b.page.id - a.page.id);
     for (const rec of shown) {
+        // The "Next time" line's clock runs before the write that may start it.
+        if (rec.nextLeft > 0) rec.nextLeft = Math.max(0, rec.nextLeft - step);
         if (rec.done) writeDoneCard(rec, compact);
         else writeOpenCard(rec, serviceById(rec.page.serviceId), compact);
     }
@@ -849,12 +948,14 @@ window.addEventListener("localeChanged", () => syncOnCallUI(0));
 
 export {
     MAX_CARDS as ONCALL_MAX_CARDS,
+    NEXT_TIME_SEC as ONCALL_NEXT_TIME_SEC,
     RESULT_SEC as ONCALL_RESULT_SEC,
     clearOnCallUI,
     disposePageRing,
     getOnCallCards,
     getPageRings,
     getRunbookControl,
+    healthyCount,
     isCompactViewport,
     pageCardModel,
     runbookModel,

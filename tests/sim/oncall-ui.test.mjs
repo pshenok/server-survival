@@ -80,6 +80,21 @@
 //      metrics badge "×2+1", from the press to the close; a fleet with no
 //      page (Classic, sandbox) reads the plain count it always did. The
 //      scale-in hold during a restart is in pager.test.mjs (C2).
+// And from phase C unit 8's (the blast radius on the Node down card,
+// decision 3):
+//   13. BLAST RADIUS. Under the body of a Node down card, in every open
+//      phase, "Healthy {type}: {n} of {m}" (healthyCount): the nodes of its
+//      type wired to the same upstream, itself included, and of them those
+//      routable with no page of their own, the way the harness counts a spare
+//      sibling (hasRedundantSibling agrees on every board here), the paged
+//      node counting while it is in rotation: a lone node 1 of 1 in its
+//      warning and 0 of 1 pulled, a pair behind one LB 2 of 2 then 1 of 2, a
+//      pair behind two upstreams 1 of 1 each, a sibling with its own page
+//      not counted. No advice. After a pull the card saw leave no healthy
+//      node, "Next time: a second {type} makes this free." for 6 s (also on
+//      a folded chip and on a result line inside the 6 s), once, never in
+//      the warning, never with a healthy sibling, never on a card that met
+//      its page already pulled. A leak card and Classic show none of it.
 // happy-dom does no layout: real geometry (the card top-right at 1440x900,
 // the chips clear of the toolbar, the money and the HUD tabs at 375x812) was
 // checked in headless Chromium.
@@ -91,7 +106,8 @@ import { STATE } from "../../src/state.js";
 import { CONFIG } from "../../src/config.js";
 import { i18n } from "../../src/i18n.js";
 import { camera, cameraTarget, resetGame } from "../../game.js";
-import { createService, deleteObject } from "../../src/sim/topology.js";
+import { createConnection, createService, deleteObject } from "../../src/sim/topology.js";
+import { hasRedundantSibling } from "../helpers/survival-run.mjs";
 import { instanceCount, refreshSatellites, toggleAutoscaling } from "../../src/sim/autoscaling.js";
 import { isRoutable } from "../../src/sim/circuit-breaker.js";
 import { orbitCamera, resetCamera, toggleView } from "../../src/input/handlers.js";
@@ -113,10 +129,12 @@ import { raycastHits, resetRaycastHits } from "../helpers/three-stub.mjs";
 import { startCampaignLevel } from "../../src/ui/campaign-ui.js";
 import {
     ONCALL_MAX_CARDS,
+    ONCALL_NEXT_TIME_SEC,
     ONCALL_RESULT_SEC,
     getOnCallCards,
     getPageRings,
     getRunbookControl,
+    healthyCount,
     isCompactViewport,
     runbookModel,
     syncOnCallUI,
@@ -847,6 +865,314 @@ describe("the Node down warning card: failing health checks, then the pull (C3)"
                 expect(/\p{Extended_Pictographic}/u.test(v), `${code}.${key}`).toBe(false);
             }
         }
+    });
+});
+
+// ================================================ the blast radius (C8)
+
+describe("the blast radius on the Node down card (C8)", () => {
+    const HEALTHY = (type, n, m) => `Healthy ${type}: ${n} of ${m}`;
+    const NEXT = (type) => `Next time: a second ${type} makes this free.`;
+    const link = (from, to) => {
+        const r = createConnection(from === "internet" ? "internet" : from.id, to.id);
+        expect(r?.ok ?? true, `${from.type ?? from} -> ${to.type}`).not.toBe(false);
+    };
+    // A pull, frame by frame, the way the warning runs out on its own.
+    const pull = (page) => {
+        advance(page.left + DT);
+        expect(page.phase).toBe("down");
+    };
+    // What the card shows of the blast radius, and whether the harness would
+    // call the paged node's sibling a spare: the count must agree with it.
+    function reading(page, service) {
+        const card = cardOf(page);
+        return {
+            count: card.count.hidden ? null : card.count.textContent,
+            next: card.next.hidden ? null : card.next.textContent,
+            spare: hasRedundantSibling(service),
+        };
+    }
+
+    it("a lone node: 1 of 1 in its warning, 0 of 1 once pulled, and no spare", () => {
+        const alb = build("alb", -12);
+        const compute = build("compute", 0);
+        link(alb, compute);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(healthyCount(compute)).toEqual({ healthy: 1, of: 1 });
+        expect(reading(page, compute)).toEqual({ count: HEALTHY("Compute", 1, 1), next: null, spare: false });
+        // Under the body, over the buttons.
+        expect(card.count.previousElementSibling).toBe(card.body);
+        expect(card.count.closest(".oc-detail")).not.toBeNull();
+        pull(page);
+        syncOnCallUI(0);
+        expect(healthyCount(compute)).toEqual({ healthy: 0, of: 1 });
+        expect(card.count.textContent).toBe(HEALTHY("Compute", 0, 1));
+        // A repair after the pull: still out of rotation, still 0 of 1.
+        card.repairNow.click();
+        expect(page.phase).toBe("repairing");
+        expect(card.count.textContent).toBe(HEALTHY("Compute", 0, 1));
+    });
+
+    it("a pair behind one LB: 2 of 2, then 1 of 2 with one pulled; the other is a spare, as the harness counts it", () => {
+        const alb = build("alb", -12);
+        const c1 = build("compute", 0, -6);
+        const c2 = build("compute", 0, 6);
+        link(alb, c1);
+        link(alb, c2);
+        const page = openDownPage(c1);
+        syncOnCallUI();
+        expect(reading(page, c1)).toEqual({ count: HEALTHY("Compute", 2, 2), next: null, spare: true });
+        cardOf(page).repairSlow.click(); // in the warning: pulled at once
+        expect(page.offline).toBe(true);
+        expect(reading(page, c1)).toEqual({ count: HEALTHY("Compute", 1, 2), next: null, spare: true });
+    });
+
+    it("a pair behind two different upstreams: each counts only what its own upstream reaches", () => {
+        const alb1 = build("alb", -12, -6);
+        const alb2 = build("alb", -12, 6);
+        const c1 = build("compute", 0, -6);
+        const c2 = build("compute", 0, 6);
+        link(alb1, c1);
+        link(alb2, c2);
+        const page = openDownPage(c1);
+        syncOnCallUI();
+        expect(healthyCount(c1)).toEqual({ healthy: 1, of: 1 });
+        expect(reading(page, c1)).toEqual({ count: HEALTHY("Compute", 1, 1), next: null, spare: false });
+        pull(page);
+        syncOnCallUI(0);
+        expect(reading(page, c1)).toEqual({ count: HEALTHY("Compute", 0, 1), next: NEXT("Compute"), spare: false });
+        // The Internet is an upstream like any node: two Firewalls it feeds
+        // are a pair.
+        const waf1 = build("waf", -24, -6);
+        const waf2 = build("waf", -24, 6);
+        link("internet", waf1);
+        link("internet", waf2);
+        expect(healthyCount(waf1)).toEqual({ healthy: 2, of: 2 });
+        expect(hasRedundantSibling(waf1)).toBe(true);
+    });
+
+    it("a sibling with its own page does not count, a leak or a Node down, in rotation or not", () => {
+        const alb = build("alb", -12);
+        const c1 = build("compute", 0, -6);
+        const c2 = build("compute", 0, 6);
+        link(alb, c1);
+        link(alb, c2);
+        const leak = openLeakPage(c2); // still serving, but heading for its crash
+        const page = openDownPage(c1);
+        syncOnCallUI();
+        expect(isRoutable(c2)).toBe(true);
+        expect(reading(page, c1)).toEqual({ count: HEALTHY("Compute", 1, 2), next: null, spare: false });
+        // The leak fixed, the sibling counts again.
+        cardOf(leak).replace.click();
+        syncOnCallUI(0);
+        expect(reading(page, c1)).toEqual({ count: HEALTHY("Compute", 2, 2), next: null, spare: true });
+        // A sibling pulled by its own Node down is out too.
+        const other = openDownPage(c2, { pulled: true });
+        syncOnCallUI(0);
+        expect(cardOf(other).count.textContent).toBe(HEALTHY("Compute", 0, 2));
+        expect(reading(page, c1)).toEqual({ count: HEALTHY("Compute", 1, 2), next: null, spare: false });
+        // c1 pulled now leaves no healthy Compute: the line.
+        cardOf(page).repairSlow.click();
+        expect(reading(page, c1)).toEqual({ count: HEALTHY("Compute", 0, 2), next: NEXT("Compute"), spare: false });
+    });
+
+    it("a repair in place keeps the node in the count: it never left rotation, and no line", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        const card = cardOf(page);
+        card.repairNow.click();
+        expect(page.offline).toBe(false);
+        expect(card.count.textContent).toBe(HEALTHY("Compute", 1, 1));
+        for (let i = 0; i < Math.round((DOWN.repairNowSec + 0.5) / DT); i++) {
+            advance(DT);
+            syncOnCallUI(0);
+            expect(card.next.hidden).toBe(true);
+        }
+        expect(card.done).toBe(true);
+        // The result line: the count was the live alarm's.
+        expect(card.count.hidden).toBe(true);
+    });
+
+    it("the Next time line: only after a pull it saw leave none healthy, for 6 s, then gone for good", () => {
+        expect(ONCALL_NEXT_TIME_SEC).toBe(6);
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        const card = cardOf(page);
+        // Never in the warning: no forecast.
+        for (let t = 0; t < DOWN.warningSec - 1; t += 1) {
+            advance(1);
+            syncOnCallUI(0);
+            expect(card.next.hidden).toBe(true);
+            expect(card.root.classList.contains("oc-next-on")).toBe(false);
+        }
+        advance(1 + DT); // the pull
+        syncOnCallUI(0);
+        expect(page.phase).toBe("down");
+        expect(card.next.hidden).toBe(false);
+        expect(card.next.textContent).toBe(NEXT("Compute"));
+        expect(card.root.classList.contains("oc-next-on")).toBe(true);
+        // Over the buttons, under the count.
+        expect(card.next.nextElementSibling.classList.contains("oc-actions")).toBe(true);
+        syncOnCallUI(ONCALL_NEXT_TIME_SEC - 0.1);
+        expect(card.next.hidden).toBe(false);
+        syncOnCallUI(0.2);
+        expect(card.next.hidden).toBe(true);
+        expect(card.next.textContent).toBe("");
+        expect(card.root.classList.contains("oc-next-on")).toBe(false);
+        // Once per page: a repair, frames, a locale switch, never again.
+        card.repairSlow.click();
+        advance(5);
+        syncOnCallUI(1);
+        quietly(() => i18n.setLocale("de"));
+        syncOnCallUI(0);
+        expect(card.next.hidden).toBe(true);
+    });
+
+    it("Repair slowly in the warning on a lone node: the outage chosen, and the line at once", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        const card = cardOf(page);
+        card.repairSlow.click();
+        expect(page.offline).toBe(true);
+        expect(card.count.textContent).toBe(HEALTHY("Compute", 0, 1));
+        expect(card.next.textContent).toBe(NEXT("Compute"));
+        expect(card.next.hidden).toBe(false);
+    });
+
+    it("no line for a pull with a healthy sibling, nor on a card that met its page already pulled", () => {
+        const alb = build("alb", -12);
+        const c1 = build("compute", 0, -6);
+        const c2 = build("compute", 0, 6);
+        link(alb, c1);
+        link(alb, c2);
+        const page = openDownPage(c1);
+        syncOnCallUI();
+        pull(page);
+        syncOnCallUI(0);
+        expect(reading(page, c1)).toEqual({ count: HEALTHY("Compute", 1, 2), next: null, spare: true });
+        // A lone DB whose card first sees it pulled (the test hook; a loaded
+        // save is the same): the pull happened before the card, no line.
+        const db = build("db", 12);
+        const lone = openDownPage(db, { pulled: true });
+        syncOnCallUI(0);
+        expect(cardOf(lone).count.textContent).toBe(HEALTHY("SQL DB", 0, 1));
+        expect(cardOf(lone).next.hidden).toBe(true);
+    });
+
+    it("a page that closes inside the 6 s keeps its result card, line and all, until the line ends", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        const card = cardOf(page);
+        pull(page);
+        syncOnCallUI(0);
+        card.repairNow.click();
+        advance(DOWN.repairNowSec + 0.5);
+        expect(page.closed).toBe("repair");
+        syncOnCallUI(1);
+        expect(card.done).toBe(true);
+        expect(card.body.textContent).toMatch(/^Fixed in \d+s\.$/);
+        expect(card.count.hidden).toBe(true);
+        expect(card.next.textContent).toBe(NEXT("Compute"));
+        // Past the result line's own 2.5 s, the card stays for the line.
+        syncOnCallUI(ONCALL_RESULT_SEC + 1);
+        expect(cardEls()).toContain(card.root);
+        expect(card.next.hidden).toBe(false);
+        syncOnCallUI(ONCALL_NEXT_TIME_SEC - 1 - ONCALL_RESULT_SEC - 1 + 0.1);
+        expect(cardEls()).not.toContain(card.root);
+    });
+
+    it("on a phone the count is in the chip's detail, and a folded chip still shows the line", () => {
+        viewport(375, 812);
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(card.root.classList.contains("oc-chip")).toBe(true);
+        expect(card.root.classList.contains("oc-open")).toBe(false);
+        expect(card.count.closest(".oc-detail")).not.toBeNull();
+        expect(card.count.textContent).toBe(HEALTHY("Compute", 1, 1));
+        pull(page);
+        syncOnCallUI(0);
+        expect(card.root.classList.contains("oc-open")).toBe(false);
+        expect(card.root.classList.contains("oc-next-on")).toBe(true);
+        expect(card.next.hidden).toBe(false);
+        syncOnCallUI(ONCALL_NEXT_TIME_SEC + 0.1);
+        expect(card.root.classList.contains("oc-next-on")).toBe(false);
+    });
+
+    it("the CSS: both lines have their own style and leave [hidden] to hide them; a folded chip shows only the line", () => {
+        for (const sel of ["\\.oc-count", "\\.oc-next"]) {
+            const rule = css.match(new RegExp(`\\n${sel}\\s*\\{([^}]*)\\}`));
+            expect(rule, sel).not.toBeNull();
+            expect(rule[1]).toMatch(/color:/);
+            expect(rule[1]).not.toMatch(/display:/);
+        }
+        expect(css).toMatch(
+            /\.oc-chip\.oc-next-on:not\(\.oc-open\):not\(\.oc-done\) \.oc-detail\s*\{\s*display:\s*block;/
+        );
+        expect(css).toMatch(
+            /\.oc-chip\.oc-next-on:not\(\.oc-open\):not\(\.oc-done\) \.oc-detail > :not\(\.oc-next\)\s*\{\s*display:\s*none;/
+        );
+        // The plain folded chip still hides its whole detail.
+        expect(css).toMatch(/\.oc-chip:not\(\.oc-open\):not\(\.oc-done\) \.oc-detail\s*\{\s*display:\s*none;/);
+    });
+
+    it("a leak card has neither line", () => {
+        const page = openLeakPage(build("compute", 0));
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(card.count).toBeNull();
+        expect(card.next).toBeNull();
+        expect(card.root.querySelector(".oc-count, .oc-next")).toBeNull();
+        expect(card.held.previousElementSibling).toBe(card.body);
+    });
+
+    it("Classic shows nothing: no card, no count, no line", () => {
+        survivalRun({ preview: false });
+        expect(STATE.pager.enabled).toBe(false);
+        const alb = build("alb", -12);
+        const compute = build("compute", 0);
+        link(alb, compute);
+        // The hook opens a page even with the pager off; the stack still
+        // draws nothing outside On Call.
+        openDownPage(compute);
+        syncOnCallUI();
+        expect(stack().hidden).toBe(true);
+        expect(getOnCallCards()).toEqual([]);
+        expect(document.querySelector(".oc-count, .oc-next")).toBeNull();
+    });
+
+    it("its two strings are in every locale, with their placeholders and no emoji; a locale switch re-renders them", () => {
+        for (const code of Object.keys(i18n.translations)) {
+            const t = i18n.translations[code];
+            for (const [key, holders] of [
+                ["oncall_down_healthy", ["{m}", "{n}", "{type}"]],
+                ["oncall_down_next_time", ["{type}"]],
+            ]) {
+                const v = t[key];
+                expect(typeof v === "string" && v.trim().length > 0, `${code}.${key}`).toBe(true);
+                expect(/\p{Extended_Pictographic}/u.test(v), `${code}.${key}`).toBe(false);
+                expect((v.match(/\{\w+\}/g) || []).sort(), `${code}.${key}`).toEqual(holders);
+            }
+        }
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        pull(page);
+        syncOnCallUI(0);
+        quietly(() => i18n.setLocale("uk"));
+        const uk = i18n.translations.uk;
+        const card = cardOf(page);
+        expect(card.count.textContent).toBe(
+            uk.oncall_down_healthy.replace("{type}", "Compute").replace("{n}", "0").replace("{m}", "1")
+        );
+        expect(card.next.textContent).toBe(uk.oncall_down_next_time.replace("{type}", "Compute"));
     });
 });
 

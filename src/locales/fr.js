@@ -1031,6 +1031,8 @@ export const FR_TRANSLATIONS = {
     "oncall_down_warning_title": "ALERTE · {type} échoue aux contrôles de santé",
     "oncall_down_warning_body": "Contrôles de santé en échec : {n} sur {total}. Retiré de la rotation dans {s} s.",
     "oncall_down_in_place": "{type} est réparé sans sortir de la rotation. Terminé dans {s} s.",
+    "oncall_down_healthy": "{type} en bonne santé : {n} sur {m}",
+    "oncall_down_next_time": "La prochaine fois : un deuxième nœud {type} rend cela gratuit.",
     "oncall_repair_now": "Réparer maintenant · ${cost}",
     "oncall_repair_slow": "Réparer lentement · gratuit · {s} s",
     "oncall_repair_no_money": "Pas assez d'argent : réparer maintenant coûte ${cost}.",
