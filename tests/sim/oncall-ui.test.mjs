@@ -52,6 +52,13 @@
 //   Once a leak has reached the player the runbook control stays in the
 //   stack, so B6's and B9's "nothing left" checks read "only the runbook
 //   control left" (onlyRunbookLeft).
+// And from phase C unit 2's (the "+1" surge reading):
+//   10. SURGE. A restart's surge instance reads "+1" beside the fleet, never
+//      inside it: the AUTO label under the node and the tooltip's AUTO line
+//      "2/5 +1" (and "5/5 +1" at the cap, where it used to read 6/5), the
+//      metrics badge "×2+1", from the press to the close; a fleet with no
+//      page (Classic, sandbox) reads the plain count it always did. The
+//      scale-in hold during a restart is in pager.test.mjs (C2).
 // happy-dom does no layout: real geometry (the card top-right at 1440x900,
 // the chips clear of the toolbar, the money and the HUD tabs at 375x812) was
 // checked in headless Chromium.
@@ -64,7 +71,7 @@ import { CONFIG } from "../../src/config.js";
 import { i18n } from "../../src/i18n.js";
 import { camera, cameraTarget, resetGame } from "../../game.js";
 import { createService, deleteObject } from "../../src/sim/topology.js";
-import { refreshSatellites, toggleAutoscaling } from "../../src/sim/autoscaling.js";
+import { instanceCount, refreshSatellites, toggleAutoscaling } from "../../src/sim/autoscaling.js";
 import { orbitCamera, resetCamera, toggleView } from "../../src/input/handlers.js";
 import {
     isOnCallPreview,
@@ -73,11 +80,14 @@ import {
     readOnCallSwitch,
     repairNowCost,
     replaceCost,
+    restartNode,
     runbookCost,
     setOnCallPreview,
     updatePager,
 } from "../../src/sim/pager.js";
 import { updateFinancesDisplay } from "../../src/core/economy.js";
+import { renderMetricsPanel } from "../../src/ui/metrics-panel.js";
+import { raycastHits, resetRaycastHits } from "../helpers/three-stub.mjs";
 import { startCampaignLevel } from "../../src/ui/campaign-ui.js";
 import {
     ONCALL_MAX_CARDS,
@@ -1429,5 +1439,98 @@ describe("locales", () => {
         const uk = KEYS.map((k) => i18n.translations.uk[k]).join("\n");
         expect(uk).not.toMatch(/['’]/);
         expect(uk).toContain("ʼ");
+    });
+});
+
+// ============================================ C2: the surge reads "+1"
+
+describe("the surge instance reads +1 beside the fleet (C2)", () => {
+    const container = () => document.getElementById("canvas-container");
+    const tooltip = () => document.getElementById("tooltip");
+
+    // What the player reads of a Compute's fleet: the AUTO label under it
+    // and the tooltip's AUTO line on a hover, and the metrics panel's badge
+    // (survivalRun's Monitoring unlocks the panel).
+    function readings(compute) {
+        raycastHits.services = [{ object: compute.mesh }];
+        try {
+            container().dispatchEvent(
+                new MouseEvent("mousemove", { bubbles: true, clientX: 400, clientY: 300 })
+            );
+        } finally {
+            resetRaycastHits();
+        }
+        renderMetricsPanel();
+        const row = document.querySelector(`[data-metrics-row="${compute.id}"]`);
+        const badge = [...row.querySelectorAll("span")].find((el) => el.textContent.startsWith("×"));
+        return {
+            label: document.getElementById("asg-label").textContent,
+            tooltip: tooltip().querySelector(".text-teal-300")?.textContent,
+            badge: badge?.textContent,
+            warming: document.getElementById("asg-warming").textContent,
+        };
+    }
+
+    it("a surge roll on a fleet of 2 reads AUTO 2/5 +1 and ×2+1, and the plain count again after it", () => {
+        const compute = build("compute", 0);
+        fleetOf(compute, 2);
+        // No page: the readings every fleet outside an On Call run has.
+        expect(readings(compute)).toEqual({ label: "AUTO 2/5", tooltip: "2/5", badge: "×2", warming: "" });
+
+        const page = openLeakPage(compute);
+        expect(restartNode(compute)).toBe(true);
+        expect(page.surge).toBe(true);
+        // Booting: the "+1" from the press, and it is the one warming.
+        expect(readings(compute)).toEqual({
+            label: "AUTO 2/5 +1",
+            tooltip: "2/5 +1",
+            badge: "×2+1",
+            warming: i18n.t("asg_warming", { n: 1 }),
+        });
+        advance(CONFIG.autoscaling.warmupSec + 1); // ready, rolling
+        expect(page.surgeLeft).toBe(0);
+        expect(readings(compute)).toEqual({ label: "AUTO 2/5 +1", tooltip: "2/5 +1", badge: "×2+1", warming: "" });
+        advance(2 * LEAK.restartSec);
+        expect(compute.page).toBeNull();
+        expect(readings(compute)).toEqual({ label: "AUTO 2/5", tooltip: "2/5", badge: "×2", warming: "" });
+    });
+
+    it("at the cap with its surge up it reads AUTO 5/5 +1 and ×5+1, never 6/5", () => {
+        const max = CONFIG.autoscaling.maxInstances;
+        const compute = build("compute", 0);
+        fleetOf(compute, max - 1);
+        openLeakPage(compute);
+        expect(restartNode(compute)).toBe(true);
+        advance(CONFIG.autoscaling.warmupSec + 1);
+        // The scaler's own last instance lands under its cap beside the
+        // surge (B7: the fleet holds max + 1 for these seconds).
+        compute.instances = max;
+        refreshSatellites(compute);
+        expect(instanceCount(compute)).toBe(max + 1);
+        expect(readings(compute)).toEqual({
+            label: `AUTO ${max}/${max} +1`,
+            tooltip: `${max}/${max} +1`,
+            badge: `×${max}+1`,
+            warming: "",
+        });
+    });
+
+    it("Classic: a fleet with no page reads the plain count, in survival without the switch and in sandbox", () => {
+        survivalRun({ preview: false });
+        expect(STATE.pager.enabled).toBe(false);
+        let compute = build("compute", 0);
+        fleetOf(compute, 3);
+        compute.warming.push({ remaining: 2 });
+        expect(readings(compute)).toEqual({
+            label: "AUTO 4/5",
+            tooltip: "4/5",
+            badge: "×4",
+            warming: i18n.t("asg_warming", { n: 1 }),
+        });
+        resetGame("sandbox");
+        build("monitor", MONITOR_AT.x, MONITOR_AT.z);
+        compute = build("compute", 0);
+        fleetOf(compute, 2);
+        expect(readings(compute)).toEqual({ label: "AUTO 2/5", tooltip: "2/5", badge: "×2", warming: "" });
     });
 });

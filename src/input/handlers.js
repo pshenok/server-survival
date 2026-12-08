@@ -14,7 +14,7 @@ import { i18n } from "../i18n.js";
 import { addInterventionWarning } from "../core/events.js";
 import {
     canAutoscale,
-    instanceCount,
+    fleetReading,
     toggleAutoscaling,
     warmingCount,
 } from "../sim/autoscaling.js";
@@ -356,13 +356,22 @@ function scheduleAsgHide() {
     }
 }
 
+// The fleet's "n/max" for the AUTO label and the tooltip: the scaler's own
+// instances over its cap, and " +1" beside them while an On Call restart's
+// surge instance is up ("5/5 +1", never "6/5"; sim/autoscaling.js
+// fleetReading). Without a surge it is the plain "n/max" it always was.
+function fleetFraction(service) {
+    const { count, surge } = fleetReading(service);
+    const max = CONFIG.autoscaling.maxInstances;
+    return surge ? `${count}/${max} +${surge}` : `${count}/${max}`;
+}
+
 function paintAsgIndicator(service) {
     if (!asgIndicator || !asgBadge || !asgLabel || !asgWarmingEl) return;
-    const max = CONFIG.autoscaling.maxInstances;
     const warming = warmingCount(service);
 
     asgLabel.textContent = service.asgEnabled
-        ? `${i18n.t("asg_label")} ${instanceCount(service)}/${max}`
+        ? `${i18n.t("asg_label")} ${fleetFraction(service)}`
         : `${i18n.t("asg_label")} ${i18n.t("asg_off")}`;
     asgIndicator.title = service.asgEnabled
         ? i18n.t("asg_disable_tip")
@@ -820,7 +829,7 @@ function handlePointerMove(clientX, clientY) {
             // ASG fleet line (#195) — only once the group is actually on.
             if (s.asgEnabled) {
                 const warming = warmingCount(s);
-                content += `<br>${i18n.t('asg_label')} <span class="text-teal-300">${instanceCount(s)}/${CONFIG.autoscaling.maxInstances}</span>`;
+                content += `<br>${i18n.t('asg_label')} <span class="text-teal-300">${fleetFraction(s)}</span>`;
                 if (warming > 0) {
                     content += ` <span class="text-amber-300">${i18n.t('asg_warming', { n: warming })}</span>`;
                 }

@@ -21,7 +21,7 @@ import {
     getServiceMetrics,
     hasMonitoring,
 } from "../core/metrics.js";
-import { instanceCount } from "../sim/autoscaling.js";
+import { fleetReading } from "../sim/autoscaling.js";
 
 // Four of these and their 4px gaps fill the panel's 254px of inner width.
 const SPARK_W = 60;
@@ -90,13 +90,15 @@ function renderMetricsPanel() {
     const services = STATE.services.filter((s) => s.type !== "monitor");
 
     // Rebuild rows only when the service set changes (low DOM churn). The ASG
-    // fleet size (#195) is part of the signature so the "×n" badge follows a
-    // scaling event — those are rare (cooldown-gated), so this stays cheap.
+    // fleet badge (#195) is part of the signature so the "×n" badge follows a
+    // scaling event — those are rare (cooldown-gated), so this stays cheap —
+    // and an On Call restart's surge instance ("×n+1"), which can come or go
+    // on the frame the scaler's own count moves the other way.
     // The breaker state joins the signature too (#196): a trip has to repaint
     // the badge immediately, and trips are rare enough to keep this cheap.
     // So do the tier, which an upgrade changes while paused, and the language.
     const signature = i18n.currentLocale + ":" + services
-        .map((s) => (s.asgEnabled ? `${s.id}*${instanceCount(s)}` : s.id) + "!" + s.breakerState + "T" + s.tier)
+        .map((s) => (s.asgEnabled ? `${s.id}*${fleetBadge(s)}` : s.id) + "!" + s.breakerState + "T" + s.tier)
         .join(",");
     if (signature !== lastSignature) {
         buildRows(services, rowsEl);
@@ -122,6 +124,14 @@ function renderMetricsPanel() {
         drawSparklines(services);
         lastDrawnSample = sample;
     }
+}
+
+// The ASG fleet badge: "×n", the scaler's own instances, and "+1" beside
+// them while an On Call restart's surge instance is up ("×5+1", never "×6";
+// sim/autoscaling.js fleetReading). No surge, the plain "×n" it always was.
+function fleetBadge(service) {
+    const { count, surge } = fleetReading(service);
+    return surge ? `×${count}+${surge}` : `×${count}`;
 }
 
 function buildRows(services, rowsEl) {
@@ -157,7 +167,7 @@ function buildRows(services, rowsEl) {
             // is visible through metrics" goal — util drops as ×n climbs.
             const badge = document.createElement("span");
             badge.className = "flex-shrink-0 text-teal-400";
-            badge.textContent = `×${instanceCount(s)}`;
+            badge.textContent = fleetBadge(s);
             badge.title = i18n.t("asg_label");
             info.appendChild(badge);
         }
