@@ -1023,7 +1023,7 @@ export const PT_BR_TRANSLATIONS = {
     "oncall_replace": "Substituir · ${cost}",
     "oncall_replace_no_money": "Dinheiro insuficiente: substituir custa ${cost}.",
     "oncall_fixed": "Resolvido em {s}s.",
-    "oncall_more": "+{n} alertas",
+    "oncall_more": "Mais alertas: {n}",
     "oncall_show_node": "Mostrar {type} no tabuleiro",
     "oncall_down_title": "ALERTA · {type} caiu",
     "oncall_down_body": "Fica fora do ar até você consertar.",

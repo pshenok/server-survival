@@ -717,7 +717,7 @@ describe("Monitoring decides when you hear about it (B9)", () => {
         expect(card.late.hidden).toBe(false);
         // Monitoring would have paged at the open: the warning's 45 s ago.
         expect(card.late.textContent).toBe(lateLine(LEAK.warningSec));
-        expect(card.root.classList.contains("oc-late")).toBe(true);
+        expect(card.root.classList.contains("oc-card-late")).toBe(true);
         // The rest is the page's own card: what is wrong, and both fixes.
         expect(card.body.textContent).toBe(
             `Compute is at ${Math.round(page.factor * 100)}% capacity and falling.`
@@ -790,7 +790,7 @@ describe("Monitoring decides when you hear about it (B9)", () => {
         );
         expect(card.late.hidden).toBe(true);
         expect(card.late.textContent).toBe("");
-        expect(card.root.classList.contains("oc-late")).toBe(false);
+        expect(card.root.classList.contains("oc-card-late")).toBe(false);
         expect(getPageRings()).toHaveLength(1);
         advance(LEAK.warningSec + 1);
         syncOnCallUI(0);
@@ -808,7 +808,7 @@ describe("Monitoring decides when you hear about it (B9)", () => {
         expect(card.title.textContent).toBe("PAGE · SQL DB is down");
         expect(card.body.textContent).toBe("It stays down until you repair it.");
         expect(card.late.hidden).toBe(true);
-        expect(card.root.classList.contains("oc-late")).toBe(false);
+        expect(card.root.classList.contains("oc-card-late")).toBe(false);
         expect(getPageRings()).toHaveLength(1);
     });
 
@@ -873,7 +873,7 @@ describe("Monitoring decides when you hear about it (B9)", () => {
         expect(cardOf(page)).toBe(card); // the same card, rewritten
         expect(card.title.textContent).toBe(B6_TITLE);
         expect(card.late.hidden).toBe(true);
-        expect(card.root.classList.contains("oc-late")).toBe(false);
+        expect(card.root.classList.contains("oc-card-late")).toBe(false);
         deleteObject(monitor.id);
         syncOnCallUI(0);
         expect(cardOf(page)).toBe(card);
@@ -1002,6 +1002,13 @@ describe("chips under 768 px", () => {
         expect(compact).toMatch(/position:\s*fixed;/);
         expect(compact).toMatch(/bottom:\s*var\(--hud-bottom\);/);
         expect(compact).toMatch(/max-height:\s*calc\(100vh - var\(--hud-bottom\)/);
+        // On a desktop too the stack is capped below the right column's height
+        // and scrolls inside itself: three cards and the runbook are about
+        // 680px, more than a 720px laptop's column holds.
+        const desktop = css.match(/\n\.oncall-stack\s*\{([^}]*)\}/)?.[1] || "";
+        expect(desktop).toMatch(/max-height:\s*calc\(100vh - 1rem - var\(--hud-top\) - var\(--hud-bottom\)/);
+        expect(desktop).toMatch(/overflow-y:\s*auto;/);
+        expect(css).toMatch(/\.oncall-stack > \*\s*\{\s*flex-shrink:\s*0;/);
         // 44 px touch targets: the head (the chip itself) and both buttons.
         for (const sel of ["\\.oc-head", "\\.oc-btn"]) {
             const body = css.match(new RegExp(`\\n${sel}\\s*\\{([^}]*)\\}`))?.[1] || "";

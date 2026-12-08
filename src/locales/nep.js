@@ -1023,7 +1023,7 @@ export const NE_TRANSLATIONS = {
     "oncall_replace": "बदल्नुहोस् · ${cost}",
     "oncall_replace_no_money": "पैसा पुगेन: बदल्न ${cost} लाग्छ।",
     "oncall_fixed": "{s}s मा ठीक भयो।",
-    "oncall_more": "+{n} थप पेज",
+    "oncall_more": "थप पेज: {n}",
     "oncall_show_node": "बोर्डमा {type} देखाउनुहोस्",
     "oncall_down_title": "पेज · {type} बन्द छ",
     "oncall_down_body": "तपाईंले मर्मत नगरेसम्म यो बन्द रहन्छ।",

@@ -1023,7 +1023,7 @@ export const FR_TRANSLATIONS = {
     "oncall_replace": "Remplacer · ${cost}",
     "oncall_replace_no_money": "Pas assez d'argent : remplacer coûte ${cost}.",
     "oncall_fixed": "Réglé en {s} s.",
-    "oncall_more": "+{n} autres alertes",
+    "oncall_more": "Autres alertes : {n}",
     "oncall_show_node": "Montrer {type} sur le plateau",
     "oncall_down_title": "ALERTE · {type} est hors service",
     "oncall_down_body": "Le nœud reste hors service tant que vous ne le réparez pas.",

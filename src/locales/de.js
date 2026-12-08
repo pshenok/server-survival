@@ -1023,7 +1023,7 @@ export const DE_TRANSLATIONS = {
     "oncall_replace": "Ersetzen · ${cost}",
     "oncall_replace_no_money": "Nicht genug Geld: Ersetzen kostet ${cost}.",
     "oncall_fixed": "Behoben in {s}s.",
-    "oncall_more": "+{n} weitere Pages",
+    "oncall_more": "Weitere Pages: {n}",
     "oncall_show_node": "{type} auf dem Spielfeld zeigen",
     "oncall_down_title": "PAGE · {type} ist ausgefallen",
     "oncall_down_body": "Der Knoten bleibt ausgefallen, bis du ihn reparierst.",

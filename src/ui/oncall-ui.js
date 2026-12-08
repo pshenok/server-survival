@@ -482,7 +482,7 @@ function writeOpenCard(rec, service, compact) {
         "oc-card",
         `oc-kind-${m.kind}`,
         `oc-phase-${m.phase}`,
-        m.late && "oc-late",
+        m.late && "oc-card-late",
         compact && "oc-chip",
         compact && rec.open && "oc-open",
     ]);
