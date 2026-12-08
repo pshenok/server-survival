@@ -25,7 +25,7 @@ This project uses vanilla JavaScript, HTML, and CSS with Three.js. No build step
 
     **Not `file://`.** The game is native ES modules, and browsers fetch module scripts in CORS mode, so a `file://` origin is blocked outright. Double-clicking `index.html` gives you the UI shell over an empty canvas, which looks exactly like a broken checkout. It is not; it was loaded wrong.
 
-    To try the On Call pager before it ships, open `http://localhost:8000/?oncall=1` and start Survival: pages and their cards arrive in that tab only (read once at load, never saved), a memory leak from 3:00, Node down from 5:00 and two pages at once from 10:00 (place a Monitoring node to see a leak at its warning; without one its card arrives with the failures), the stack offers the $200 Auto-restart runbook once a leak has reached you (it needs a Load Balancer), and of the random events only the traffic burst fires; campaign, sandbox and a tab without it play as before.
+    To try the On Call pager before it ships, open `http://localhost:8000/?oncall=1` and start Survival: pages and their cards arrive in that tab only (the switch is read once at load and never saved), a memory leak from 3:00, Node down from 5:00 and two pages at once from 10:00 (place a Monitoring node to see a leak at its warning; without one its card arrives with the failures), the stack offers the $200 Auto-restart runbook once a leak has reached you (it needs a Load Balancer), of the random events only the traffic burst fires, and a save made there keeps the open pages, which pick up where they were when you load it in a tab with the switch; campaign, sandbox and a tab without it play as before.
 2.  Make changes in the `src/` directory or `game.js`.
 3.  Reload the browser to see your changes.
 

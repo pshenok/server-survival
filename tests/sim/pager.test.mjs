@@ -17,7 +17,8 @@
 //   - Restart on an ASG fleet of 2+ fails nothing and on a lone node does
 //   - Replace keeps id, links, tier and ASG, costs the build price, clears
 //     the leak, and has no downtime (also mid-crash)
-//   - resetGame and loadGameState clear the pager
+//   - resetGame and loadGameState clear the pager (a Classic load: an On
+//     Call save's open pages come back, B12, tests/sim/pager-save.test.mjs)
 //   - the leak battery: the cardinal invariant on leaking, crashed and
 //     restarting nodes
 //   - the GO/NO-GO measurement, IdleBot vs PagerBot on the survival harness
@@ -103,6 +104,9 @@
 //   - saved with the run: a loaded On Call run keeps it, Classic loads none
 //   - PagerBot's decisions per 10 minutes in the 10 minutes after the
 //     purchase, 5 seeds (the B11 table below; target 10-12, not met)
+//
+// B12 (pages survive save and load) has its own file,
+// tests/sim/pager-save.test.mjs.
 //
 // ---------------------------------------------------------------------------
 // GO/NO-GO, measured 2026-12-08 on the survival-run harness (real resetGame,
