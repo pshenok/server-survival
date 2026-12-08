@@ -1044,4 +1044,6 @@ export const PT_BR_TRANSLATIONS = {
     "oncall_runbook_on": "Runbook: reinício automático · ativo",
     "oncall_runbook_name": "Runbook: reinício automático",
     "oncall_fixed_runbook": "Resolvido pelo runbook em {s}s.",
+    // On Call's own TRAFFIC_BURST warning (phase C unit 6): 2x, no emoji.
+    "oncall_burst_warning": "Rajada de tráfego: {x}x solicitações por {s}s",
 };

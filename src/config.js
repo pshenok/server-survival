@@ -866,6 +866,11 @@ export const CONFIG = {
     // its Classic rate. Classic Survival and campaign levels 14 and 25 keep
     // all four of survival.randomEvents.types (core/events.js).
     randomEventTypes: ["TRAFFIC_BURST"],
+    // The TRAFFIC_BURST multiplier in On Call (phase C unit 6, decision 1 of
+    // the phase C plan): 2x for the same 30 s, with its own warning ("TRAFFIC
+    // BURST: 2x requests for 30s"). Classic Survival and campaign levels 14
+    // and 25 keep the 3x burst (core/events.js).
+    burstMultiplier: 2,
     // The share of slots each page kind gets once both are unlocked and both
     // have a node to land on (a kind with no candidate node sits the slot
     // out). Relative weights; 0 takes a kind out of the schedule.

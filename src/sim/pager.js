@@ -203,7 +203,10 @@
 // The rest of Survival's incidents in On Call: of the four random events
 // only TRAFFIC_BURST still fires (CONFIG.pager.randomEventTypes; the other
 // three are retired by core/events.js retiredByOnCall, Node down being the
-// outage). Classic and campaign levels 14 and 25 keep all four.
+// outage), and at 2x the request rate for its 30 s instead of Classic's 3x
+// (CONFIG.pager.burstMultiplier, core/events.js trafficBurstMultiplier;
+// phase C unit 6), with its own warning, "TRAFFIC BURST: 2x requests for
+// 30s". Classic and campaign levels 14 and 25 keep all four, the burst at 3x.
 //
 // WHEN THE PLAYER HEARS OF A PAGE (phase B unit 9): Monitoring decides.
 // pageNotice() is the rule the page card (src/ui/oncall-ui.js) follows; the

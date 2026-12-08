@@ -1079,4 +1079,6 @@ export const HI_TRANSLATIONS = {
     "oncall_runbook_on": "रनबुक: ऑटो-रीस्टार्ट · चालू",
     "oncall_runbook_name": "रनबुक: ऑटो-रीस्टार्ट",
     "oncall_fixed_runbook": "रनबुक ने {s}s में ठीक किया।",
+    // On Call's own TRAFFIC_BURST warning (phase C unit 6): 2x, no emoji.
+    "oncall_burst_warning": "TRAFFIC BURST: {s}s के लिए {x}x requests",
 };
