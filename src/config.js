@@ -871,12 +871,18 @@ export const CONFIG = {
     // out). Relative weights; 0 takes a kind out of the schedule.
     mix: { leak: 1, down: 1 },
     // NODE DOWN (phase B unit 8; it replaces SERVICE_OUTAGE in On Call): the
-    // node is offline until the player repairs it. Any service on the request
-    // path; the four listed carry no request of their own through it (an
+    // node fails its health checks, is pulled from rotation, and is offline
+    // until the player repairs it. Any service on the request path; the
+    // four listed carry no request of their own through it (an
     // unwireable Monitoring or Substation, the DLQ failure sink, the
     // Scheduler traffic source), so a page there would ask nothing.
     down: {
       unlockSec: 300, // from 5:00
+      // Phase C unit 3: the node fails its health checks for this long
+      // (three failed probes, 10 s apart) while it still serves, and is
+      // pulled from rotation when it runs out. Repair now inside it repairs
+      // in place; Repair slowly pulls at once.
+      warningSec: 20,
       excludeTypes: ["monitor", "power", "dlq", "scheduler"],
       repairNowSec: 5, // "Repair now": the repair price (degradation.repairCostPercent)
       repairSlowSec: 60, // "Repair slowly": free

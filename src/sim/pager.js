@@ -93,27 +93,53 @@
 //                 an old node's tripped breaker would keep the new one out
 //                 of rotation for seconds, which is downtime by another name.
 //
-// A NODE DOWN page (CONFIG.pager.down) has no warning and no ramp: the node
-// is offline from the moment it opens (`page.offline`, the same hook as the
-// crash) and stays down until it is repaired. Whatever was on it when it
-// went down (its queue, its work in progress, a GPU's batch, an Inference
-// Gateway's deadline entries, a Stream's partitions) and whatever was in the
-// air to it ends at once, and so does anything that lands on it later: a
-// request fails through failRequest(NO_ROUTE) directly, never failOrPark,
-// so a DLQ cannot hide it. A MALICIOUS one is removed instead, the region
-// outage's rule (core/events.js terminateInDeadRegion): an attack that died
-// on a dead node did not breach anything. It counts as an outage
-// (STATE.resilience.outages) when it opens, so failover_proven keeps its
-// source in On Call. The fixes:
+// A NODE DOWN page (CONFIG.pager.down; phase C unit 3 gave it its middle,
+// "probe, page, pull"): a node fails its health checks before the load
+// balancer pulls it, and the player is paged while it still serves.
+//
+//   warning     20 s   (down.warningSec) FAILING HEALTH CHECKS: three failed
+//                      probes, 10 s apart (the first when the page opens, the
+//                      third at the pull; downProbes() counts them for the
+//                      card). The node serves normally the whole time: in
+//                      rotation, full capacity, nothing swept, nothing failed.
+//   down               PULLED: the node is offline (`page.offline`, the same
+//                      hook as the crash) and stays down until it is
+//                      repaired. Whatever was on it (its queue, its work in
+//                      progress, a GPU's batch, an Inference Gateway's
+//                      deadline entries, a Stream's partitions) and whatever
+//                      was in the air to it ends at once, and so does anything
+//                      that lands on it later: a request fails through
+//                      failRequest(NO_ROUTE) directly, never failOrPark, so a
+//                      DLQ cannot hide it. A MALICIOUS one is removed instead,
+//                      the region outage's rule (core/events.js
+//                      terminateInDeadRegion): an attack that died on a dead
+//                      node did not breach anything.
+//   repairing          a repair under way, for `left` seconds, by `repair`.
+//
+// THE OUTAGE (STATE.resilience.outages) is counted AT THE PULL, never for a
+// node that stayed in rotation, so failover_proven keeps its source in On
+// Call and a page answered inside its warning is not an outage. The fixes:
 //
 //   repairNow     the repair price (Math.ceil of the build price times
 //                 CONFIG.survival.degradation.repairCostPercent, the same
-//                 number as the health Repair), back up in repairNowSec (5 s).
-//                 Also speeds up a slow repair that has more than 5 s left.
-//   repairSlowly  free, back up in repairSlowSec (60 s).
+//                 number as the health Repair), done in repairNowSec (5 s).
+//                 IN THE WARNING it is a repair in place: the pull is
+//                 cancelled, the node never leaves rotation (page.offline
+//                 stays false through the repair), and the page closes 5 s
+//                 later. After the pull the node is back up 5 s later. It
+//                 also speeds up a slow repair that has more than 5 s left.
+//   repairSlowly  free, back up in repairSlowSec (60 s). IN THE WARNING it
+//                 pulls the node at once (the pull above, outage and all) and
+//                 the 60 s start then: one clock. With a healthy sibling that
+//                 is the right answer; with none it is an outage chosen.
+//   No answer: the node is pulled when the warning runs out.
 //   Either way the node comes back repaired: full health and a closed
 //   breaker (a tripped breaker would keep it out longer than the repair
 //   said, Replace's reasoning).
+//
+// openDownPage(service, { pulled: true }) opens a page already pulled, as a
+// Node down page was before the warning existed: a test hook (the down
+// battery and the cardinal-invariant tests); the scheduler never uses it.
 //
 // Nothing here knows about redundancy, on purpose: routing decides what a
 // down node costs. Every routing site skips an offline node (isRoutable), so
@@ -130,7 +156,9 @@
 // only ever opens pages in survival):
 //   - Service.getEffectiveCapacity() asks pagerCapacityUnits(): the node's
 //     capacity in units of one READY instance, summed PER INSTANCE, so a
-//     rolling restart can take exactly one instance out.
+//     rolling restart can take exactly one instance out. A Node down page
+//     whose node is still in rotation (its warning, a repair in place) has
+//     no say (null), as a leak's warning has none.
 //   - isRoutable() (sim/circuit-breaker.js) skips a node whose page has it
 //     offline: `page.offline`, a DEDICATED flag like the GPU's modelLoading,
 //     never isDisabled, which the random-event system re-enables at will.
@@ -181,7 +209,9 @@
 //     paged and when the failures began. Every phase after that first
 //     warning is heard, late, while the page is open: the failures, the
 //     crash, the warnings after a crash, a restart.
-//   - Node down is heard at once either way: a dead node is loud.
+//   - Node down is heard at once either way, from its warning: failing
+//     health checks page you with or without Monitoring (a dead node is
+//     loud, and so is one about to be pulled).
 // It reads the board every time it is asked, so placing or removing
 // Monitoring mid-page changes what the card shows on the next frame: placed,
 // a silent leak's card arrives and a late card turns into the on-time one;
@@ -226,7 +256,9 @@
 //     length that is the seconds into it), a leak's capacity (`factor`) and
 //     crashes, a restart's progress (rolling or not, the surge instance and
 //     its warmup left, the instances already rolled, the leak the rest keep,
-//     whether the runbook started it) and a Node down's repair under way.
+//     whether the runbook started it) and a Node down's warning, its pull
+//     (`offline`: a repair in place keeps the node in rotation) and its
+//     repair under way.
 //     A Classic run (the pager off) saves no pages, whatever STATE holds.
 //     The save's version stays "2.0": `pager` is an optional field, read
 //     defensively, and saves before this unit already carried STATE.pager
@@ -413,12 +445,14 @@ function canGoDown(service) {
 
 /**
  * Open a Node down page on `service` (the scheduler's own path; exported for
- * tests, the debug hook and the UI). The node goes offline at once, what was
- * on it or on its way to it ends, and the outage is counted. Returns the
- * page, or null when the node's type never goes down or it already has a
- * page.
+ * tests, the debug hook and the UI). The node starts failing its health
+ * checks: the page's warning, with the node still serving, and the pull when
+ * it runs out (see the header). `pulled: true` opens it already pulled (the
+ * node offline at once, what was on it or on its way to it ended, the outage
+ * counted): a test hook, never the scheduler's. Returns the page, or null
+ * when the node's type never goes down or it already has a page.
  */
-function openDownPage(service) {
+function openDownPage(service, { pulled = false } = {}) {
     const pager = STATE.pager;
     if (!pager || !service || service.page) return null;
     if (!canGoDown(service)) return null;
@@ -427,22 +461,52 @@ function openDownPage(service) {
         kind: DOWN,
         serviceId: service.id,
         openedAt: STATE.elapsedGameTime || 0,
-        // "down" until a repair is chosen, then "repairing" for `left`
-        // seconds, by `repair` ("now" or "slow").
-        phase: "down",
-        left: 0,
-        offline: true,
+        // "warning" (failing health checks, still in rotation) for `left`
+        // seconds, then "down" (pulled) until a repair is chosen, then
+        // "repairing" for `left` seconds, by `repair` ("now" or "slow").
+        phase: "warning",
+        left: CONFIG.pager.down.warningSec,
+        offline: false,
         repair: null,
     };
     pager.pages.push(page);
     pager.stats.opened++;
     service.page = page;
+    if (pulled) pullNode(service, page);
+    return page;
+}
+
+// The pull (see the header): the node leaves rotation, what was on it or in
+// the air to it ends, and the outage is counted, here and nowhere else.
+function pullNode(service, page) {
+    page.phase = "down";
+    page.left = 0;
+    page.offline = true;
     if (STATE.resilience) STATE.resilience.outages++;
     for (const req of STATE.requests.slice()) {
         if (req.isMoving && req.target === service) endOnDownNode(req);
     }
     sweepDownNode(service);
-    return page;
+}
+
+// The health checks: DOWN_PROBES failed probes across the warning, evenly
+// spaced, the first when the page opens and the last at the pull.
+const DOWN_PROBES = 3;
+
+/**
+ * How many of a Node down page's health checks have failed, { failed, of }:
+ * 1 of 3 when the page opens, 2 of 3 halfway through its warning (10 s), and
+ * all 3 from the pull on. The page card says it; the page runs on its clock
+ * alone. Null for anything but a Node down page.
+ */
+function downProbes(page) {
+    if (!page || page.kind !== DOWN) return null;
+    if (page.phase !== "warning") return { failed: DOWN_PROBES, of: DOWN_PROBES };
+    const warningSec = CONFIG.pager.down.warningSec;
+    const every = warningSec / (DOWN_PROBES - 1);
+    const into = warningSec - page.left;
+    const failed = 1 + Math.floor(into / every + 1e-9);
+    return { failed: Math.max(1, Math.min(DOWN_PROBES - 1, failed)), of: DOWN_PROBES };
 }
 
 /**
@@ -453,7 +517,9 @@ function openDownPage(service) {
 function pagerCapacityUnits(service) {
     const page = service.page;
     if (!page) return null;
-    if (page.kind === DOWN) return 0; // down, or being repaired: offline
+    // Pulled (down, or repaired after the pull): offline. Still in rotation
+    // (the warning, a repair in place): no effect, like a leak's warning.
+    if (page.kind === DOWN) return page.offline ? 0 : null;
     const n = service.instances || 1;
     switch (page.phase) {
         case "failing":
@@ -617,11 +683,18 @@ function runbookActs(page, service) {
     if (low && restartNode(service)) page.byRunbook = true;
 }
 
-// One frame of a Node down page: whatever landed on the node ends, and a
-// repair under way counts down. A repaired node comes back fresh: full
-// health and a closed breaker (see the header).
+// One frame of a Node down page: the warning counts down to the pull; once
+// pulled, whatever landed on the node ends; a repair under way counts down.
+// A node still in rotation (the warning, a repair in place) is never swept.
+// A repaired node comes back fresh: full health and a closed breaker (see
+// the header).
 function advanceDown(page, service, dt) {
-    sweepDownNode(service);
+    if (page.phase === "warning") {
+        page.left -= dt;
+        if (page.left <= 0) pullNode(service, page);
+        return;
+    }
+    if (page.offline) sweepDownNode(service);
     if (page.phase !== "repairing") return;
     page.left -= dt;
     if (page.left > 0) return;
@@ -837,21 +910,25 @@ function repairNowCost(service) {
 }
 
 /**
- * Whether "Repair now" would do anything for this node: it is down, or a slow
+ * Whether "Repair now" would do anything for this node: it is failing its
+ * health checks (the warning: a repair in place), it is down, or a slow
  * repair is under way with more than repairNowSec left (paying speeds it up).
  * The page card enables its button with this.
  */
 function canRepairNow(service) {
     const page = service?.page;
     if (!page || page.kind !== DOWN) return false;
-    if (page.phase === "down") return true;
+    if (page.phase === "warning" || page.phase === "down") return true;
     return page.repair === "slow" && page.left > CONFIG.pager.down.repairNowSec;
 }
 
 /**
- * Repair a down node now, at repairNowCost(): back up in repairNowSec. Returns
- * false when there is nothing it would speed up (canRepairNow) or the money is
- * not there (the money counter flashes, as a placement does).
+ * Repair a Node down page's node now, at repairNowCost(): done in
+ * repairNowSec. In the warning the node is repaired in place: the pull is
+ * cancelled and it never leaves rotation (page.offline stays false). After
+ * the pull it is back up in repairNowSec. Returns false when there is
+ * nothing it would speed up (canRepairNow) or the money is not there (the
+ * money counter flashes, as a placement does).
  */
 function repairNow(service) {
     if (!canRepairNow(service)) return false;
@@ -866,6 +943,7 @@ function repairNow(service) {
         STATE.finances.expenses.byService[service.type] =
             (STATE.finances.expenses.byService[service.type] || 0) + cost;
     }
+    // In the warning page.offline is false and stays so: a repair in place.
     const page = service.page;
     page.phase = "repairing";
     page.repair = "now";
@@ -874,12 +952,16 @@ function repairNow(service) {
 }
 
 /**
- * Repair a down node for free: back up in repairSlowSec. Returns false when
- * the node is not down or a repair is already under way.
+ * Repair a Node down page's node for free: back up in repairSlowSec. In the
+ * warning it pulls the node at once (the pull, outage and all) and the 60 s
+ * start then. Returns false when the node is neither failing its checks nor
+ * down, or a repair is already under way.
  */
 function repairSlowly(service) {
     const page = service?.page;
-    if (!page || page.kind !== DOWN || page.phase !== "down") return false;
+    if (!page || page.kind !== DOWN) return false;
+    if (page.phase !== "warning" && page.phase !== "down") return false;
+    if (page.phase === "warning") pullNode(service, page);
     page.phase = "repairing";
     page.repair = "slow";
     page.left = CONFIG.pager.down.repairSlowSec;
@@ -968,7 +1050,7 @@ function buyRunbook() {
 // ------------------------------------------------------- save and load (B12)
 
 const LEAK_PHASES = ["warning", "failing", "crashed", "restarting"];
-const DOWN_PHASES = ["down", "repairing"];
+const DOWN_PHASES = ["warning", "down", "repairing"];
 
 // A number from a save, or `fallback` when it is missing or not a finite
 // number (Infinity, the parked scheduler's slot, is written as null).
@@ -1019,13 +1101,23 @@ function restoredPage(data, now) {
     });
     if (data.kind === DOWN) {
         if (!canGoDown(service) || !DOWN_PHASES.includes(data.phase)) return null;
+        const warning = data.phase === "warning";
         const repairing = data.phase === "repairing";
+        const repair = repairing ? (data.repair === "now" ? "now" : "slow") : null;
+        // In rotation exactly when the live page would be: its warning, and a
+        // Repair now started in it (a repair in place, saved as not offline).
+        // A slow repair always pulled the node first, and a save from before
+        // the warning existed has every down page offline.
+        const inRotation = warning || (repair === "now" && data.offline === false);
+        let pageLeft = 0;
+        if (warning) pageLeft = Math.min(left, CONFIG.pager.down.warningSec);
+        else if (repairing) pageLeft = left;
         return {
             ...head(DOWN),
             phase: data.phase,
-            left: repairing ? left : 0,
-            offline: true,
-            repair: repairing ? (data.repair === "now" ? "now" : "slow") : null,
+            left: pageLeft,
+            offline: !inRotation,
+            repair,
         };
     }
     if (data.kind !== LEAK) return null;
@@ -1122,6 +1214,7 @@ export {
     buyRunbook,
     canGoDown,
     canRepairNow,
+    downProbes,
     isOnCallPreview,
     openDownPage,
     openLeakPage,

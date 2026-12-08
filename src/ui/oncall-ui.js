@@ -17,15 +17,23 @@
 //             cap and rolls without one, "{s}s offline" otherwise.
 //   Replace   at replaceCost(), the price on the button; disabled, with the
 //             reason under it, while the money is not there.
-// A NODE DOWN card (phase B unit 8: down, then the repair under way):
+// A NODE DOWN card (phase B unit 8; phase C unit 3 gave it the warning):
+// failing health checks ("PAGE · Compute is failing health checks", "Health
+// checks failing: 1 of 3. Pulled from rotation in 20s."), then down once
+// pulled ("PAGE · Compute is down"), then the repair under way ("is being
+// repaired in place" when Repair now was pressed in the warning and the node
+// never left rotation).
 //   Repair now     at repairNowCost(), the price on the button; disabled,
 //                  with the reason under it, while the money is not there,
 //                  and while a repair it would not speed up is running
 //                  (canRepairNow: a slow repair with time left it speeds up).
-//   Repair slowly  free, its 60 s on the button; only while the node is down.
-// Its title names the node ("PAGE · Compute is down"), so its chip does not
-// repeat the name beside it. The card does not say whether the free repair
-// is free of failures too: that is the board's answer, read off the board.
+//   Repair slowly  free, its 60 s on the button; in the warning (where it
+//                  pulls the node at once) and while the node is down.
+// Its title names the node, so its chip does not repeat the name beside it.
+// A page repaired in place keeps its warning title on its result line; one
+// that was pulled keeps "is down". The card does not say whether the free
+// repair is free of failures too: that is the board's answer, read off the
+// board.
 // Every button calls the pager's own function. When a page closes as fixed
 // the card stays RESULT_SEC longer with "Fixed in {s}s" and then leaves; a
 // page dropped with its node (demolished) takes its card at once. The game
@@ -96,6 +104,7 @@ import { isPanning, panCameraToward } from "../input/handlers.js";
 import {
     buyRunbook,
     canRepairNow,
+    downProbes,
     pageNotice,
     repairNow,
     repairNowCost,
@@ -245,7 +254,8 @@ function setClasses(node, list) {
 
 /**
  * What a page's card says, in the current locale: { kind, phase, title,
- * type, headType, late, body } and one entry per button of its kind, each
+ * type, headType, late, body } (and `pulled` on a Node down card: whether
+ * its node has left rotation) and one entry per button of its kind, each
  * { label, disabled, reason } (KIND_UI): restart and replace on a leak card,
  * repairNow and repairSlow on a Node down card. `type` is the node's short
  * name; `headType` is what the chip shows beside the title ("" when the
@@ -321,24 +331,35 @@ function pageCardModel(page, service) {
     };
 }
 
-// A Node down card (see pageCardModel).
+// A Node down card (see pageCardModel). `pulled` is whether the node has left
+// rotation: false in the warning and through a repair in place.
 function downCardModel(page, service) {
     const type = shortName(service);
     const down = CONFIG.pager.down;
-    const body =
-        page.phase === "repairing"
-            ? i18n.t("oncall_down_repairing", { type, s: Math.max(1, Math.ceil(page.left)) })
-            : i18n.t("oncall_down_body");
+    const pulled = !!page.offline;
+    const s = Math.max(1, Math.ceil(page.left));
+    let body;
+    if (page.phase === "warning") {
+        const probes = downProbes(page);
+        body = i18n.t("oncall_down_warning_body", { n: probes.failed, total: probes.of, s });
+    } else if (page.phase === "repairing") {
+        body = pulled
+            ? i18n.t("oncall_down_repairing", { type, s })
+            : i18n.t("oncall_down_in_place", { type, s });
+    } else {
+        body = i18n.t("oncall_down_body");
+    }
     const cost = repairNowCost(service);
     const useful = canRepairNow(service);
     const broke = useful && STATE.money < cost;
     return {
         kind: "down",
         phase: page.phase,
-        title: i18n.t("oncall_down_title", { type }),
+        pulled,
+        title: downTitle(type, pulled),
         type,
         headType: "",
-        late: "", // a dead node is loud: heard at once, Monitoring or not
+        late: "", // heard at once, Monitoring or not: failing checks are loud
         body,
         repairNow: {
             label: i18n.t("oncall_repair_now", { cost }),
@@ -347,10 +368,16 @@ function downCardModel(page, service) {
         },
         repairSlow: {
             label: i18n.t("oncall_repair_slow", { s: down.repairSlowSec }),
-            disabled: page.phase !== "down",
+            disabled: page.phase !== "warning" && page.phase !== "down",
             reason: "",
         },
     };
+}
+
+// A Node down card's title: failing its health checks while the node is in
+// rotation, down once it has been pulled.
+function downTitle(type, pulled) {
+    return pulled ? i18n.t("oncall_down_title", { type }) : i18n.t("oncall_down_warning_title", { type });
 }
 
 /**
@@ -385,10 +412,12 @@ function runbookModel() {
     };
 }
 
-// The title a page's card keeps once it is fixed: a leak the customers found
-// first keeps its late title (`late`, from the card's last open frame).
-function pageTitle(page, service, late) {
-    if (page.kind === "down") return i18n.t("oncall_down_title", { type: shortName(service) });
+// The title a page's card keeps once it is fixed, from the card's last open
+// frame: a leak the customers found first keeps its late title (`late`), and
+// a Node down page its warning title when it was repaired in place, never
+// pulled (`pulled`).
+function pageTitle(page, service, late, pulled) {
+    if (page.kind === "down") return downTitle(shortName(service), pulled);
     return late ? i18n.t("oncall_late_title") : i18n.t("oncall_leak_title");
 }
 
@@ -433,6 +462,7 @@ function createCard(page) {
         buttons: [],
         open: false,
         wasLate: false, // the last open frame's late title, for the result line
+        wasPulled: false, // a Node down page's node had left rotation, likewise
         done: false,
         doneLeft: 0,
     };
@@ -491,6 +521,7 @@ function writeOpenCard(rec, service, compact) {
     setText(rec.late, m.late);
     rec.late.hidden = !m.late;
     rec.wasLate = !!m.late;
+    rec.wasPulled = !!m.pulled;
     setAttr(rec.head, "title", i18n.t("oncall_show_node", { type: m.type }));
     setAttr(rec.head, "aria-expanded", String(!compact || rec.open));
     setText(rec.body, m.body);
@@ -519,7 +550,7 @@ function writeDoneCard(rec, compact) {
         compact && "oc-chip",
         rec.doneLeft <= LEAVE_SEC && "oc-leaving",
     ]);
-    setText(rec.title, pageTitle(page, service, rec.wasLate));
+    setText(rec.title, pageTitle(page, service, rec.wasLate, rec.wasPulled));
     setText(rec.type, page.kind === "down" ? "" : shortName(service));
     rec.late.hidden = true;
     const fixedKey = page.closed === "runbook" ? "oncall_fixed_runbook" : "oncall_fixed";
