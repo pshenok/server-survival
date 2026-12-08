@@ -748,6 +748,17 @@ body.event-active {
   color: #d1d5db;
 }
 
+/* A leak the customers found first, with no Monitoring on the board (B9):
+   the line over the body says how late the page reached the player. It sets
+   no display, so its [hidden] attribute hides it on an on-time card. */
+.oc-late {
+  margin: 0 0 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #fca5a5;
+}
+
 /* A label stays on one line; when both do not fit side by side the second
    button wraps under the first and each takes the full width. */
 .oc-actions {

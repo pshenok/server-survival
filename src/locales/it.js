@@ -1031,4 +1031,6 @@ export const IT_TRANSLATIONS = {
     "oncall_repair_now": "Ripara ora · ${cost}",
     "oncall_repair_slow": "Ripara piano · gratis · {s}s",
     "oncall_repair_no_money": "Soldi insufficienti: riparare ora costa ${cost}.",
+    "oncall_late_title": "I clienti se ne sono accorti per primi",
+    "oncall_late_body": "Rilevato con {s}s di ritardo. Il Monitoring ti avvisa già durante l'allerta.",
 };

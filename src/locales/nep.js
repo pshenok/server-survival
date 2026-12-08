@@ -1031,4 +1031,6 @@ export const NE_TRANSLATIONS = {
     "oncall_repair_now": "अहिले मर्मत · ${cost}",
     "oncall_repair_slow": "बिस्तारै मर्मत · निःशुल्क · {s}s",
     "oncall_repair_no_money": "पैसा पुगेन: अहिले मर्मत गर्न ${cost} लाग्छ।",
+    "oncall_late_title": "ग्राहकले पहिले भेट्टाए",
+    "oncall_late_body": "{s}s ढिलो थाहा भयो। Monitoring ले तपाईंलाई चेतावनीमै पेज गर्छ।",
 };

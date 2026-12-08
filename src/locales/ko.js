@@ -1031,4 +1031,6 @@ export const KO_TRANSLATIONS = {
     "oncall_repair_now": "지금 수리 · ${cost}",
     "oncall_repair_slow": "천천히 수리 · 무료 · {s}초",
     "oncall_repair_no_money": "돈이 부족합니다: 지금 수리 비용 ${cost}.",
+    "oncall_late_title": "고객이 먼저 발견했습니다",
+    "oncall_late_body": "{s}초 늦게 감지됨. Monitoring이 있으면 경고 단계에서 호출합니다.",
 };

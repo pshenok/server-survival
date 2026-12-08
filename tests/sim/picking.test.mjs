@@ -287,6 +287,9 @@ describe("the on-call ring is a cue, never a click target", () => {
         STATE.pager.enabled = true; // the ?oncall=1 preview, for this run
         createService("compute", new T.Vector3(0, 0, 0));
         const compute = STATE.services[0];
+        // Monitoring, far off: a leak is heard (and ringed) at its warning
+        // only with it on the board (B9).
+        createService("monitor", new T.Vector3(-48, 0, -48));
         expect(openLeakPage(compute), "the Compute is paged").not.toBeNull();
         syncOnCallUI();
         const [ring] = getPageRings();
@@ -302,9 +305,9 @@ describe("the on-call ring is a cue, never a click target", () => {
 
         const hit = clickWorld(RING_X, 0);
 
-        expect({ pickedBy: hit, services: STATE.services.length }).toEqual({
+        expect({ pickedBy: hit, services: STATE.services.map((s) => s.type) }).toEqual({
             pickedBy: "nothing (ground)",
-            services: 1,
+            services: ["compute", "monitor"],
         });
     });
 
@@ -316,7 +319,7 @@ describe("the on-call ring is a cue, never a click target", () => {
         const hit = clickWorld(RING_X, 0);
 
         expect(hit).toBe("nothing (ground)");
-        expect(STATE.services.map((s) => s.type)).toEqual(["compute", "compute"]);
+        expect(STATE.services.map((s) => s.type)).toEqual(["compute", "monitor", "compute"]);
         expect(compute.tier).toBe(1);
     });
 

@@ -27,6 +27,18 @@
 //      (the health Repair's), disabled with a reason without the money, and
 //      Repair slowly, free; the repairing copy, the result line, the ring,
 //      a locale switch, no emoji.
+// And from B9's (Monitoring decides when you hear about it):
+//   8. MONITORING. Without a Monitoring node a leak is silent through its
+//      warning (no card, no ring, no "+N more"), and its card arrives with
+//      the failures as "Customers found it first" / "Detected {s}s late.
+//      Monitoring pages you at the warning.", s being the warning's length,
+//      and stays through the crash and the next warning; with Monitoring it
+//      is B6's card at the warning; Node down is on the card at once either
+//      way; placing or removing Monitoring mid-page (or knocking it out)
+//      rewrites the card on the next frame, paused too; the page itself runs
+//      exactly the same with or without it; the late copy in all 11 locales.
+//   B6's and B8's tests above and below run on a board WITH Monitoring
+//   (survivalRun's default), which is where B9 leaves B6's behaviour.
 // happy-dom does no layout: real geometry (the card top-right at 1440x900,
 // the chips clear of the toolbar, the money and the HUD tabs at 375x812) was
 // checked in headless Chromium.
@@ -90,16 +102,24 @@ function viewport(w, h) {
     Object.defineProperty(window, "innerHeight", { value: h, configurable: true });
 }
 
+// Where survivalRun() puts its Monitoring node: off to the side, clear of
+// every node a test builds.
+const MONITOR_AT = { x: -48, z: -48 };
+
 // A survival run the way the game starts one, with the scheduler parked so a
 // test opens exactly the pages it names. A nonzero animationId keeps
-// resetGame from starting the real requestAnimationFrame loop.
-function survivalRun({ preview = true } = {}) {
+// resetGame from starting the real requestAnimationFrame loop. The board has
+// a Monitoring node unless `monitoring: false`: with Monitoring a leak's card
+// arrives at its warning, which is B6's behaviour and what the B6 and B8
+// tests pin; without it (B9) the card waits for the failures.
+function survivalRun({ preview = true, monitoring = true } = {}) {
     setOnCallPreview(preview);
     STATE.animationId = STATE.animationId || 1;
     resetGame("survival");
     STATE.timeScale = 1;
     STATE.money = 1e6;
     STATE.pager.nextPageAt = Infinity;
+    if (monitoring) build("monitor", MONITOR_AT.x, MONITOR_AT.z);
 }
 
 function build(type, x, z = 0) {
@@ -636,6 +656,280 @@ describe("the Node down card (B8)", () => {
     });
 });
 
+// ======================================================== monitoring (B9)
+
+describe("Monitoring decides when you hear about it (B9)", () => {
+    const B6_TITLE = "PAGE · Memory leak";
+    const LATE_TITLE = "Customers found it first";
+    const lateLine = (s) => `Detected ${s}s late. Monitoring pages you at the warning.`;
+    const monitorNode = () => STATE.services.find((s) => s.type === "monitor");
+
+    beforeEach(() => survivalRun({ monitoring: false }));
+
+    it("without Monitoring a leak is silent through its warning: no card, no ring", () => {
+        const compute = build("compute", 0);
+        const page = openLeakPage(compute);
+        expect(monitorNode()).toBeUndefined();
+        syncOnCallUI();
+        expect(stack().hidden).toBe(true);
+        expect(cardEls()).toEqual([]);
+        expect(getPageRings()).toEqual([]);
+        advance(LEAK.warningSec - 0.5);
+        syncOnCallUI(0);
+        expect(page.phase).toBe("warning");
+        expect(cardEls()).toEqual([]);
+        expect(getPageRings()).toEqual([]);
+    });
+
+    it("its card arrives with the failures: Customers found it first, and how late", () => {
+        const compute = build("compute", 0);
+        const page = openLeakPage(compute);
+        advance(LEAK.warningSec + 0.5);
+        expect(page.phase).toBe("failing");
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(card, "the card arrives with the failing phase").toBeDefined();
+        expect(card.title.textContent).toBe(LATE_TITLE);
+        expect(card.late.hidden).toBe(false);
+        // Monitoring would have paged at the open: the warning's 45 s ago.
+        expect(card.late.textContent).toBe(lateLine(LEAK.warningSec));
+        expect(card.root.classList.contains("oc-late")).toBe(true);
+        // The rest is the page's own card: what is wrong, and both fixes.
+        expect(card.body.textContent).toBe(
+            `Compute is at ${Math.round(page.factor * 100)}% capacity and falling.`
+        );
+        expect(card.restartLabel.textContent).toBe(`Restart · ${LEAK.restartSec}s offline`);
+        expect(card.replaceLabel.textContent).toBe(`Replace · $${replaceCost(compute)}`);
+        expect(card.replace.disabled).toBe(false);
+        const [ring] = getPageRings();
+        expect(ring.mesh.parent).toBe(compute.mesh);
+        // The order on the card: the title, the late line, then the body.
+        const detail = [...card.root.querySelector(".oc-detail").children];
+        expect(detail.indexOf(card.late)).toBeLessThan(detail.indexOf(card.body));
+    });
+
+    it("the seconds are the warning's own length", () => {
+        const prev = LEAK.warningSec;
+        LEAK.warningSec = 30;
+        try {
+            const page = openLeakPage(build("compute", 0));
+            advance(29.5);
+            syncOnCallUI();
+            expect(cardEls()).toEqual([]);
+            advance(1);
+            syncOnCallUI(0);
+            expect(cardOf(page).late.textContent).toBe(lateLine(30));
+        } finally {
+            LEAK.warningSec = prev;
+        }
+    });
+
+    it("once found, the card stays: through the crash and the next warning, and a fix closes it", () => {
+        const compute = build("compute", 0);
+        const page = openLeakPage(compute);
+        advance(LEAK.warningSec + LEAK.rampSec + 1);
+        expect(page.phase).toBe("crashed");
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(card.title.textContent).toBe(LATE_TITLE);
+        expect(card.body.textContent).toBe(
+            `Compute ran out of memory and is down. Back in ${Math.ceil(page.left)}s, still leaking.`
+        );
+        advance(LEAK.oomSec);
+        expect(page.phase).toBe("warning");
+        syncOnCallUI(0);
+        expect(cardOf(page)).toBe(card);
+        expect(card.title.textContent).toBe(LATE_TITLE);
+        expect(card.late.textContent).toBe(lateLine(LEAK.warningSec));
+        expect(card.body.textContent).toMatch(/still at full capacity/);
+        expect(getPageRings()).toHaveLength(1);
+
+        // The result line keeps the title the card had, timed from the open.
+        const openFor = Math.round(STATE.elapsedGameTime - page.openedAt);
+        card.replace.click();
+        expect(page.closed).toBe("replace");
+        expect(card.root.classList.contains("oc-done")).toBe(true);
+        expect(card.title.textContent).toBe(LATE_TITLE);
+        expect(card.body.textContent).toBe(`Fixed in ${openFor}s.`);
+        expect(card.late.hidden).toBe(true);
+    });
+
+    it("with Monitoring the card arrives at the warning, as B6's", () => {
+        survivalRun({ monitoring: true });
+        expect(monitorNode()).toBeDefined();
+        const page = openLeakPage(build("compute", 0));
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(card.title.textContent).toBe(B6_TITLE);
+        expect(card.body.textContent).toBe(
+            "Compute is leaking memory but still at full capacity. It starts failing in 45s."
+        );
+        expect(card.late.hidden).toBe(true);
+        expect(card.late.textContent).toBe("");
+        expect(card.root.classList.contains("oc-late")).toBe(false);
+        expect(getPageRings()).toHaveLength(1);
+        advance(LEAK.warningSec + 1);
+        syncOnCallUI(0);
+        expect(page.phase).toBe("failing");
+        expect(card.title.textContent).toBe(B6_TITLE);
+        expect(card.late.hidden).toBe(true);
+    });
+
+    it("Node down is on the card at once either way: a dead node is loud", () => {
+        const db = build("db", 0);
+        const page = openDownPage(db);
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(card, "no Monitoring, and the card is there").toBeDefined();
+        expect(card.title.textContent).toBe("PAGE · SQL DB is down");
+        expect(card.body.textContent).toBe("It stays down until you repair it.");
+        expect(card.late.hidden).toBe(true);
+        expect(card.root.classList.contains("oc-late")).toBe(false);
+        expect(getPageRings()).toHaveLength(1);
+    });
+
+    it("a silent page takes no slot and is not in the +N more count", () => {
+        const silent = [0, 8, 16, 24].map((x) => openLeakPage(build("compute", x)));
+        const down = openDownPage(build("alb", 40));
+        syncOnCallUI();
+        expect(silent.every((p) => p.phase === "warning")).toBe(true);
+        expect(cardEls().map((c) => Number(c.dataset.pageId))).toEqual([down.id]);
+        expect(stack().querySelector(".oc-more")).toBeNull();
+        expect(getPageRings()).toHaveLength(1);
+    });
+
+    it("placing Monitoring mid-warning brings the card on the next frame, paused too", () => {
+        const compute = build("compute", 0);
+        const page = openLeakPage(compute);
+        advance(10);
+        syncOnCallUI();
+        expect(cardEls()).toEqual([]);
+        STATE.timeScale = 0; // paused: the pager does not run, the stack does
+        build("monitor", MONITOR_AT.x, MONITOR_AT.z);
+        syncOnCallUI(0);
+        const card = cardOf(page);
+        expect(card, "the card is there on the next frame").toBeDefined();
+        expect(card.title.textContent).toBe(B6_TITLE);
+        expect(card.body.textContent).toBe(
+            "Compute is leaking memory but still at full capacity. It starts failing in 35s."
+        );
+        expect(card.late.hidden).toBe(true);
+        expect(getPageRings()).toHaveLength(1);
+    });
+
+    it("removing Monitoring mid-warning takes the card and the ring on the next frame, until the failures", () => {
+        survivalRun({ monitoring: true });
+        const compute = build("compute", 0);
+        const page = openLeakPage(compute);
+        syncOnCallUI();
+        expect(cardOf(page)).toBeDefined();
+        const [ring] = getPageRings();
+        deleteObject(monitorNode().id);
+        syncOnCallUI(0);
+        expect(cardOf(page)).toBeUndefined();
+        expect(stack().hidden).toBe(true);
+        expect(getPageRings()).toEqual([]);
+        expect(ring.material.disposed).toBe(true);
+        // Then the customers find it.
+        advance(LEAK.warningSec);
+        syncOnCallUI(0);
+        expect(page.phase).toBe("failing");
+        expect(cardOf(page).title.textContent).toBe(LATE_TITLE);
+    });
+
+    it("mid-failing, placing Monitoring turns the late card into B6's, and removing it turns it back", () => {
+        const compute = build("compute", 0);
+        const page = openLeakPage(compute);
+        advance(LEAK.warningSec + 5);
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(card.title.textContent).toBe(LATE_TITLE);
+        const monitor = build("monitor", MONITOR_AT.x, MONITOR_AT.z);
+        syncOnCallUI(0);
+        expect(cardOf(page)).toBe(card); // the same card, rewritten
+        expect(card.title.textContent).toBe(B6_TITLE);
+        expect(card.late.hidden).toBe(true);
+        expect(card.root.classList.contains("oc-late")).toBe(false);
+        deleteObject(monitor.id);
+        syncOnCallUI(0);
+        expect(cardOf(page)).toBe(card);
+        expect(card.title.textContent).toBe(LATE_TITLE);
+        expect(card.late.textContent).toBe(lateLine(LEAK.warningSec));
+    });
+
+    it("a Monitoring node knocked out hears nothing: hasMonitoring()'s own rule", () => {
+        survivalRun({ monitoring: true });
+        const page = openLeakPage(build("compute", 0));
+        monitorNode().isDisabled = true;
+        syncOnCallUI();
+        expect(cardEls()).toEqual([]);
+        monitorNode().isDisabled = false;
+        syncOnCallUI(0);
+        expect(cardOf(page).title.textContent).toBe(B6_TITLE);
+    });
+
+    it("the page itself runs exactly the same with or without Monitoring", () => {
+        function timeline(monitoring) {
+            survivalRun({ monitoring });
+            const compute = build("compute", 0);
+            const page = openLeakPage(compute);
+            const seen = [];
+            const end = LEAK.warningSec + LEAK.rampSec + LEAK.oomSec + 10;
+            for (let t = 0; t < end; t++) {
+                advance(1);
+                syncOnCallUI(0);
+                seen.push([
+                    page.phase,
+                    page.left.toFixed(3),
+                    page.factor.toFixed(4),
+                    page.offline,
+                    compute.getEffectiveCapacity().toFixed(4),
+                ]);
+            }
+            return { seen, stats: { ...STATE.pager.stats } };
+        }
+        const without = timeline(false);
+        const withMonitoring = timeline(true);
+        expect(without.seen.map((s) => s[0])).toContain("crashed");
+        expect(without).toEqual(withMonitoring);
+    });
+
+    it("the CSS: the late line has its own style and leaves [hidden] to hide it", () => {
+        const body = css.match(/\n\.oc-late\s*\{([^}]*)\}/)?.[1];
+        expect(body, ".oc-late is styled").toBeDefined();
+        expect(body).not.toMatch(/display\s*:/);
+    });
+
+    it("on a phone the chip carries the late title beside the node's name", () => {
+        viewport(375, 812);
+        const page = openLeakPage(build("compute", 0));
+        advance(LEAK.warningSec + 1);
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(card.root.classList.contains("oc-chip")).toBe(true);
+        expect(card.title.textContent).toBe(LATE_TITLE);
+        expect(card.type.textContent).toBe("Compute");
+    });
+
+    it("re-renders the late copy on a locale switch, in every locale, with no emoji", () => {
+        const page = openLeakPage(build("compute", 0));
+        advance(LEAK.warningSec + 1);
+        syncOnCallUI();
+        const card = cardOf(page);
+        const codes = Object.keys(i18n.translations);
+        expect(codes).toHaveLength(11);
+        for (const code of codes) {
+            quietly(() => i18n.setLocale(code));
+            const t = i18n.translations[code];
+            expect(card.title.textContent, code).toBe(t.oncall_late_title);
+            expect(card.late.textContent, code).toBe(
+                t.oncall_late_body.replace("{s}", String(LEAK.warningSec))
+            );
+            expect(/\p{Extended_Pictographic}/u.test(stack().textContent), code).toBe(false);
+        }
+    });
+});
+
 // ================================================================== chips
 
 describe("chips under 768 px", () => {
@@ -868,7 +1162,8 @@ describe("locales", () => {
     });
 
     it("every new string is in all 11 locales, with no emoji", () => {
-        expect(KEYS.length).toBeGreaterThanOrEqual(20); // B6's 14, B8's 6
+        expect(KEYS.length).toBeGreaterThanOrEqual(22); // B6's 14, B8's 6, B9's 2
+        for (const key of ["oncall_late_title", "oncall_late_body"]) expect(KEYS).toContain(key);
         const codes = Object.keys(i18n.translations);
         expect(codes).toHaveLength(11);
         const offenders = [];

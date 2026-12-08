@@ -1014,4 +1014,6 @@ export const UK_TRANSLATIONS = {
     "oncall_repair_now": "Полагодити зараз · ${cost}",
     "oncall_repair_slow": "Лагодити повільно · безкоштовно · {s} с",
     "oncall_repair_no_money": "Бракує грошей: терміновий ремонт коштує ${cost}.",
+    "oncall_late_title": "Клієнти помітили першими",
+    "oncall_late_body": "Виявлено на {s} с пізніше. Моніторинг викликає вас ще на попередженні.",
 };

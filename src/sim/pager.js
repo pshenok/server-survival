@@ -146,13 +146,35 @@
 // first draw picks the kind by its weight and, rescaled inside that kind's
 // share, the node; with one kind in play that is the plain node draw, so
 // the schedule before 5:00, or with mix.down at 0, is the leak-only one.
+//
+// WHEN THE PLAYER HEARS OF A PAGE (phase B unit 9): Monitoring decides.
+// pageNotice() is the rule the page card (src/ui/oncall-ui.js) follows; the
+// page itself runs exactly the same either way, and nothing here stores it.
+//   - With a Monitoring node (hasMonitoring(), core/metrics.js: placed and
+//     not knocked out) every page reaches the player when it opens: a leak at
+//     its warning.
+//   - Without one a leak is SILENT through its first warning: nothing fails
+//     yet, so nobody notices. Once failures start, the customers find it,
+//     and the card says so ("Customers found it first") and how late that
+//     was: the warning's length, the time between when Monitoring would have
+//     paged and when the failures began. Every phase after that first
+//     warning is heard, late, while the page is open: the failures, the
+//     crash, the warnings after a crash, a restart.
+//   - Node down is heard at once either way: a dead node is loud.
+// It reads the board every time it is asked, so placing or removing
+// Monitoring mid-page changes what the card shows on the next frame: placed,
+// a silent leak's card arrives and a late card turns into the on-time one;
+// removed during a leak's first warning, its card leaves until the failures
+// bring it back late.
 
 import { CONFIG, TRAFFIC_TYPES } from "../config.js";
 import { STATE } from "../state.js";
-// Runtime-only cycle (pager.js -> actions.js -> ... -> Service.js ->
-// pager.js): hoisted function declarations, only dereferenced at runtime,
-// long after every module has evaluated (the established pattern).
+// Runtime-only cycles (pager.js -> actions.js -> ... -> Service.js ->
+// pager.js, and metrics.js -> events.js -> ... -> pager.js): hoisted function
+// declarations, only dereferenced at runtime, long after every module has
+// evaluated (the established pattern).
 import { failRequest, flashMoney, removeRequest } from "../core/actions.js";
+import { hasMonitoring } from "../core/metrics.js";
 import { FAIL_REASONS } from "../core/failure-reasons.js";
 import { instanceCount, refreshSatellites, warmupFor } from "./autoscaling.js";
 import { initBreaker } from "./circuit-breaker.js";
@@ -720,12 +742,30 @@ function repairSlowly(service) {
     return true;
 }
 
+/**
+ * Whether, and how, the player has heard of `page` (WHEN THE PLAYER HEARS
+ * OF A PAGE, in the header): null while it is silent, else { late,
+ * lateSec }. `late` is true when the customers found it first, with no
+ * Monitoring on the board, and `lateSec` is then how long after Monitoring
+ * would have paged that was (the warning's length); on time it is
+ * { late: false, lateSec: 0 }. Reads the board each call and stores nothing,
+ * so the page runs the same whatever it says.
+ */
+function pageNotice(page) {
+    if (!page) return null;
+    if (page.kind !== LEAK || hasMonitoring()) return { late: false, lateSec: 0 };
+    // No Monitoring: a leak is silent until its first failures.
+    if (page.phase === "warning" && !page.crashes) return null;
+    return { late: true, lateSec: Math.round(CONFIG.pager.leak.warningSec) };
+}
+
 export {
     canGoDown,
     canRepairNow,
     isOnCallPreview,
     openDownPage,
     openLeakPage,
+    pageNotice,
     pagerCapacityUnits,
     readOnCallSwitch,
     repairNow,

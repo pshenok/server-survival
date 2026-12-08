@@ -1031,4 +1031,6 @@ export const RU_TRANSLATIONS = {
     "oncall_repair_now": "Починить сейчас · ${cost}",
     "oncall_repair_slow": "Чинить медленно · бесплатно · {s} с",
     "oncall_repair_no_money": "Не хватает денег: срочный ремонт стоит ${cost}.",
+    "oncall_late_title": "Клиенты заметили первыми",
+    "oncall_late_body": "Обнаружено на {s} с позже. Monitoring вызывает вас ещё на предупреждении.",
 };
