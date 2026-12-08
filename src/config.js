@@ -728,6 +728,33 @@ export const CONFIG = {
 
   load: {
     smoothingTau: 2.5,
+    // The failure knee (#74 step 4), SURVIVAL ONLY. These three are in
+    // UTILIZATION, smoothedLoad x 2, where 1.0 is 100% of rated capacity (the
+    // ring and alert thresholds below are in smoothedLoad itself, so onset
+    // 0.90 here is the same point as ringRed 0.45). Failures begin at 90% of
+    // capacity, rise as a quadratic toe to 20% at 120%, then follow the
+    // shipped curve exactly: see kneeFailChance in core/actions.js.
+    //
+    // toeHeight 0.20 is derived twice, and the two derivations agree:
+    //   (a) Reputation. SUCCESS_REPUTATION 0.1 against FAIL_REPUTATION -1 puts
+    //       break-even at 0.1 / 1.1 = 0.0909; mid-band (util 1.10) lands on
+    //       it: 0.20 x (2/3)^2 = 0.0889. A node in the band treads water.
+    //   (b) Continuity. With 0.20 the line above the toe is util - 1.00,
+    //       which is the shipped curve 2 x (load - 0.5) term for term, so
+    //       tripErrorRate and queuePressureThreshold, both derived against
+    //       that curve, stay valid by inspection.
+    // Raising the toe would be a difficulty increase dressed as a softening
+    // (the design's first draft, 0.35, was +15 pp at util 1.20). If survival
+    // runs get materially longer, steepen the ramp instead (see the spec).
+    // Measured when it shipped, time to death did not move beyond noise (idle
+    // reference board, 128 seeds: 0.0 +/- 1.7 s; the gate is +/-20%). The knee
+    // is steeper above its toe (the shipped roll reads totalLoad one finished
+    // job short) but ignores momentary spikes below it, and the two roughly
+    // cancel. The spec's "Step 4 as built" and tests/sim/failure-knee.test.mjs
+    // hold the numbers.
+    failureOnsetUtil: 0.9,
+    toeTopUtil: 1.2,
+    toeHeight: 0.2,
     ringYellow: 0.25, // 50% of capacity — working, worth noticing
     ringOrange: 0.35, // 70% — busy
     ringRed: 0.45, // 90% — at capacity, drops start next

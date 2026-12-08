@@ -245,9 +245,109 @@ Each step lands as its own PR with its own verification.
   exemption test (SQS at util 1.00 for 60 s loses zero messages); breaker test
   (zero trips at target band); `kneeFailChance(u) === calculateFailChanceBasedOnLoad(u/2)`
   for all `u ≥ 1.2`; band-width ≥ 20 % of collapse RPS over 8 seeds; ≥60 s
-  runway from first drop to reputation 50.
+  runway from first drop to reputation 50. (The last two were not met by the
+  curve and moved to step 4b; see "Step 4 as built".)
 - **Step 5 — ASG onto `smoothedLoad`.** Scale-out begins before util 0.90;
   ≤1 scaling action per 20 s at steady 5 rps.
+
+## Step 4 as built (v3.2 "On Call", 2026-12-08)
+
+Built exactly as sections 2-4 say: `kneeFailChance` and `KNEE_EXEMPT_TYPES`
+in `src/core/actions.js`, the switch in `Service.update`, the three constants
+in `CONFIG.load`. The tests are `tests/sim/failure-knee.test.mjs`. Measured on
+the v3.2 survival-run harness (real `resetGame`, the ramp, events), idle
+reference board, the shipped curve played in the same file (on the 8 seeds of
+`reference-board.mjs` it reproduces `main`'s recorded 112.0 s median to the
+tenth of a second):
+
+| | shipped curve | knee |
+|---|---|---|
+| time to death, mean, 32 gate seeds, dt 0.1 | 95.1 s | 89.8 s (0.944) |
+| time to death, mean, 128 seeds, dt 0.1 | 96.2 s | 96.2 s (paired 0.0 ± 1.7 s) |
+| time to death, mean, 128 seeds, dt 1/60 | 98.6 s | 97.8 s (paired −0.8 ± 1.8 s) |
+| runway, first drop → rep 50, median, 128 seeds | 24.0 s | 23.1 s |
+| band width / collapse RPS, 8-seed medians | 12.5 % | 0 % |
+
+- **The stop-the-line gate passes, and the knee's effect on time to death is
+  within noise**: about zero over 128 seeds, at the harness's dt 0.1 and at
+  dt 1/60 (1x at 60 fps) alike. The first build of this step gated on an
+  8-seed median, read −19.8 % and called the knee harsher. That was seed
+  noise: times to death are lumpy (ramp deaths at about 100-130 s, a tail of
+  earlier deaths down to about 45 s; the B1 baseline traced each of its early
+  deaths to a random event), so a median of 8 falls between the lumps, and
+  the sixteen 8-seed blocks of the 128 give median ratios from 0.80 to 1.22
+  on the same code. The gate now compares means over
+  32 seeds (the four 32-seed blocks of the 128 give 0.944-1.027). It is a
+  coarse gate: the idle board dies when the ramp outruns one tier-1 Compute,
+  whatever the curve, so moving the onset to 0.60 or to 1.30 shifted the
+  32-seed mean ratio only to 0.909 or 1.034.
+- **Why the curves land so close.** They differ in two ways that pull in
+  opposite directions. Above the toe the knee is steeper per unit of
+  sustained load: the shipped roll reads `totalLoad` after the finished job
+  has left `processing`, one job short, so on a capacity-4 Compute it is in
+  effect `util − 1.25` on the instantaneous count, where the knee is
+  `util − 1.00` on the smoothed one. The identity of section 2 holds for the
+  two functions, not for the two axes they are fed. Below the toe the knee
+  ignores momentary spikes that the shipped curve punishes: at a fixed 5 rps
+  it drops nothing (8-seed median) where the shipped curve drops 1.5 a
+  minute, and at 6 and 8 rps it drops 11 and 167 against 26.5 and 176.
+- **Band width ≥ 20 % and runway ≥ 60 s are not met, on either curve**, and
+  they move to step 4b below. The knee's 0 % against 12.5 % is a 1-rps
+  granularity effect, not a harsher curve: 5 rps leaves the readable set
+  because the knee drops nothing there. The parked attempt of 2026-08-11
+  (branch `feat/knee-step4-the-knee`) found 0 % at every onset from 0.90 to
+  1.25, because the curve is not the lever:
+  - Every Compute, DB, ALB and WAF queue is **already bounded**. `Request.js`
+    admits into `service.queue` only below `maxQueueSize || 20` and fails the
+    rest as `QUEUE_FULL`, and none of those types sets `maxQueueSize`. (The
+    first build of this section said they were unbounded. That was wrong.)
+  - The roll keys on occupancy and runs **only after a job has held its slot
+    for its whole processing time** (`Service.update`). A dropped request has
+    already cost the node exactly what a served one costs, so drops never
+    relieve load. Occupancy is a hockey stick in arrival rate near
+    throughput, so any curve on it goes from nothing to collapse across about
+    one rps.
+  - What finally sheds load is the circuit breaker. On the knee at a fixed
+    7, 8 and 10 rps (8 seeds, 60 s each) the Compute queue averages 1.1, 1.9
+    and 3.6 and never reaches its cap of 20. The failures are `OVERLOADED`
+    rolls and `CIRCUIT_OPEN` in comparable numbers, with zero `QUEUE_FULL`.
+- Everything else on the step 4 list holds: the switch in both directions, the
+  identity above util 1.2 (exact, `===`), zero SQS losses at util 1.00, zero
+  breaker trips from util 0.95 to 1.20 with the curve's drop rate measured
+  through `Service.update`, the 20 rps leak battery, and all 25 level proofs
+  unchanged.
+
+## Step 4b — make a drop relieve load (follow-up, not built)
+
+Takes over step 4's two unmet targets unchanged: **band width ≥ 20 % of
+collapse RPS over 8 seeds** on the fixed-RPS sweep, and **≥ 60 s runway from
+first drop to reputation 50** on the ramp. They stay as `it.todo` in
+`tests/sim/failure-knee.test.mjs` until this step turns them into real tests;
+`SS_SWEEP=1` re-measures both today.
+
+The change is to **admission, not to the curve**. The knee stays as built.
+
+- **The idea, unmeasured.** If a refused request never occupies a slot, a
+  node offered more than its throughput settles where the admitted rate
+  equals throughput. It then drops about `1 − throughput / arrivals`: 9 % at
+  10 % overload, which is the reputation break-even of §2(a). That rises with
+  overload in proportion, instead of jumping from nothing to collapse across
+  one rps. Measuring this comes first.
+- **Candidates.**
+  - (a) Roll the knee when a request is admitted from `queue` into
+    `processing` (or on arrival), failing it there through `failRequest`.
+  - (b) A survival queue cap close to capacity, so `QUEUE_FULL` sheds at the
+    door. On its own, (b) keeps the roll on occupancy after processing, so a
+    small full queue still reads util above 1 and fails served work on top
+    of the overflow. That makes (a) the cleaner lever.
+- **Constraints carried from step 4.**
+  - Survival only, by the same switch as §3: campaign and sandbox stay
+    byte-identical, and all 25 level proofs run unchanged.
+  - The queue-fed types stay exempt.
+  - The cardinal invariant holds on the leak battery.
+  - The stop-the-line time-to-death gate still passes (32 seeds, means).
+  - Zero breaker trips inside the band, re-checked against `tripErrorRate`
+    0.5 because the breaker reads the new drops.
 
 ## The biggest surviving risk
 
@@ -260,6 +360,8 @@ failure pressure roughly **halves** at 11–20 rps.
 That is the intent *inside* the band and a regression *outside* it. So it is
 gated, not hoped about: **time-to-death on the standard survival ramp, fixed
 board, 8 seeds, must land within ±20 % of `main`'s.** Measured at step 4, before
-step 5, as a stop-the-line gate. If runs get materially longer, the fix is to
+step 5, as a stop-the-line gate. (As built it runs 32 seeds and compares
+means, because an 8-seed median of these lumpy times swings by more than
+±20 % on unchanged code; see "Step 4 as built".) If runs get materially longer, the fix is to
 steepen the ramp's log term (`game.js:156-157`) — never to raise the toe, which
 would re-import the difficulty-increase-in-disguise this design just removed.

@@ -67,6 +67,15 @@
 //     section 7). Meanwhile the breaker trips.
 //   - So a bot comparison that needs a run past 10:00 (the On Call pager
 //     unlocks at 3:00) cannot use either board as it plays today.
+//
+// Since knee step 4 (unit 2) survival rolls the failure knee, so the tables
+// this file prints no longer match the v3.1 baseline above, which stays as
+// the record of main before it. Arm (a) on the knee, all 8 seeds: median time
+// to game over 1:29.8 (89.8 s). That -19.8% is seed noise, not a harder
+// game: these times are lumpy and an 8-seed median swings from 0.80 to 1.22
+// of main's on the same code. Over 128 seeds the knee moves mean time to
+// death by 0.0 +/- 1.7 s. The tables and the stop-the-line gate (32 seeds,
+// means) are in failure-knee.test.mjs.
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";

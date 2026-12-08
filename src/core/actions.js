@@ -491,8 +491,49 @@ function calculateFailChanceBasedOnLoad(load) {
     return 2 * (load - 0.5);
 }
 
+/**
+ * The survival failure knee (#74 step 4): a node fails a little before it
+ * fails a lot. The shipped curve above goes from zero to collapse inside one
+ * representable state of the instantaneous signal; this one reads the SMOOTHED
+ * axis and has a quadratic toe over 90-120% of rated capacity, so a saturated
+ * node drops a few requests the player can see and fix.
+ *
+ * Above the toe it IS the shipped curve: with the calibrated constants
+ * (toeHeight 0.20 at toeTopUtil 1.20) the slope-1 line through the toe's top
+ * is util - 1.0, and calculateFailChanceBasedOnLoad(util / 2) is
+ * 2 * (util / 2 - 0.5) = util - 1.0. It is written as util - (top - toe), not
+ * toe + (util - top), because 1.2 - 0.2 rounds to exactly 1 and the two curves
+ * then agree to the last bit (the test asserts ===), where the other
+ * association drifts by one ulp. Clamped at 1, which the roll applies anyway.
+ *
+ * @param {number} util utilization, smoothedLoad x 2 (1.0 = 100% of capacity)
+ * @returns {number} chance of failure (0 to 1)
+ */
+function kneeFailChance(util) {
+    const { failureOnsetUtil: onset, toeTopUtil: top, toeHeight: toe } = CONFIG.load;
+    if (util <= onset) return 0;
+    if (util < top) {
+        const x = (util - onset) / (top - onset);
+        return toe * x * x;
+    }
+    return Math.min(1, util - (top - toe));
+}
+
+// Queue-fed types keep the shipped curve in every mode, and the exemption is
+// what protects them. Their totalLoad numerator is BACKLOG (queue, partitions,
+// batch, pending; see Service.totalLoad), not concurrency: a full buffer is
+// their designed-good state, and each already owns an overload mechanic of
+// its own (maxQueueSize overflow, the GPU batch window, the gateway's
+// deadlines). A parked SQS job re-rolls the failure dice every frame, so
+// without this an SQS holding its rated depth would lose most of what it
+// holds every second. It also keeps queuePressureThreshold's derivation,
+// which is about a saturated SQS, valid as written.
+const KNEE_EXEMPT_TYPES = new Set(["sqs", "dlq", "stream", "gpu", "infgw"]);
+
 export {
+    KNEE_EXEMPT_TYPES,
     calculateFailChanceBasedOnLoad,
+    kneeFailChance,
     failOrPark,
     failRequest,
     finishRequest,
