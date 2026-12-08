@@ -205,7 +205,9 @@ export function sweepAt({
   };
 }
 
-function totalFailures() {
+// Exported for tests/helpers/survival-run.mjs, which counts failures the
+// same way rather than keeping a second copy of the sum.
+export function totalFailures() {
   return Object.values(STATE.failures || {}).reduce(
     (a, n) => a + (typeof n === "number" ? n : 0),
     0
