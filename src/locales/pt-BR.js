@@ -1028,7 +1028,7 @@ export const PT_BR_TRANSLATIONS = {
     "oncall_down_title": "ALERTA · {type} caiu",
     "oncall_down_body": "Fica fora do ar até você consertar.",
     "oncall_down_repairing": "{type} em reparo. Volta em {s}s.",
-    "oncall_down_warning_title": "ALERTA · {type} está falhando nos health checks",
+    "oncall_down_warning_title": "ALERTA · {type} falha nos health checks",
     "oncall_down_warning_body": "Health checks falhando: {n} de {total}. Sai da rotação em {s}s.",
     "oncall_down_in_place": "{type} está sendo reparado sem sair da rotação. Pronto em {s}s.",
     "oncall_down_healthy": "{type} saudáveis: {n} de {m}",

@@ -1011,7 +1011,7 @@ export const UK_TRANSLATIONS = {
     "oncall_down_title": "ВИКЛИК · {type} лежить",
     "oncall_down_body": "Вузол лежатиме, доки ви його не полагодите.",
     "oncall_down_repairing": "{type} у ремонті. Повернеться за {s} с.",
-    "oncall_down_warning_title": "ВИКЛИК · {type} не проходить перевірки стану",
+    "oncall_down_warning_title": "ВИКЛИК · {type}: збій перевірок стану",
     "oncall_down_warning_body": "Провалено перевірок: {n} з {total}. Виведуть з ротації за {s} с.",
     "oncall_down_in_place": "{type} ремонтують на місці, без виведення з ротації. Готово за {s} с.",
     "oncall_down_healthy": "Справних {type}: {n} з {m}",

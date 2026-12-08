@@ -1028,7 +1028,7 @@ export const RU_TRANSLATIONS = {
     "oncall_down_title": "ВЫЗОВ · {type} лежит",
     "oncall_down_body": "Узел будет лежать, пока вы его не почините.",
     "oncall_down_repairing": "{type} в ремонте. Вернётся через {s} с.",
-    "oncall_down_warning_title": "ВЫЗОВ · {type} не проходит проверки состояния",
+    "oncall_down_warning_title": "ВЫЗОВ · {type}: сбой проверок состояния",
     "oncall_down_warning_body": "Провалено проверок: {n} из {total}. Выведут из ротации через {s} с.",
     "oncall_down_in_place": "{type} чинится на месте, не выходя из ротации. Готово через {s} с.",
     "oncall_down_healthy": "Исправных {type}: {n} из {m}",
