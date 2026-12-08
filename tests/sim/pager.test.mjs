@@ -138,6 +138,28 @@
 //   - the go/no-go, the B7 sweep and every pinned table re-run (the C2 table
 //     below); the C1 pin rewritten
 //
+// And from C3's (phase C unit 3: Node down gets a health-check warning; its
+// card is in tests/sim/oncall-ui.test.mjs, its save and load in
+// tests/sim/pager-save.test.mjs):
+//   - a Node down page opens in a new phase, "warning" (down.warningSec, 20 s:
+//     three failed probes 10 s apart, downProbes()), in which the node serves
+//     as if there were no page (in rotation, full capacity, nothing swept,
+//     the same failures frame for frame); it is pulled when the warning runs
+//     out, and only then is it offline and the outage counted
+//   - Repair now in the warning, at the same price, repairs in place: the
+//     pull is cancelled and a single point of failure never leaves rotation
+//     (0 failures, no outage); Repair slowly in the warning pulls at once
+//     (the outage, what was on the node ends) and its 60 s start then
+//   - every type that could go down still does, each with the warning (no
+//     exemption); the hook openDownPage(node, { pulled: true }) opens a page
+//     already pulled, for the down battery and the invariant tests
+//   - the warning battery: the cardinal invariant through warnings, pulls,
+//     repairs in place, slow repairs and a node demolished mid-warning
+//   - the failover_proven replay, earned at the pull PagerBot's free repair
+//     makes
+//   - B8 re-run with PagerBot answering at 5, 15 and 25 s, and every table
+//     after it (the C3 table below); the B10, B11 and C1 pins rewritten
+//
 // ---------------------------------------------------------------------------
 // GO/NO-GO, measured 2026-12-08 on the survival-run harness (real resetGame,
 // animate()'s frame order, dt 0.1, Math.random pinned per seed), the first 5
@@ -551,6 +573,163 @@
 //     1/5 -> 2/5; ScriptBot with the bursts off and ScriptIdle with the
 //     bursts off: the same ends, end money $6-17 lower on four runs.
 // ---------------------------------------------------------------------------
+// C3, NODE DOWN GETS A HEALTH-CHECK WARNING, measured 2026-12-08 (same
+// harness, board, seeds and CONFIG numbers as every table above; nothing
+// tuned). A Node down page now opens with 20 s of failing health checks
+// (CONFIG.pager.down.warningSec: three failed probes, 10 s apart) while the
+// node serves normally, and the node leaves rotation only when they run out.
+// Repair now inside the warning repairs it in place (no failure, no outage);
+// Repair slowly inside it pulls the node at once; the outage is counted at
+// the pull. PagerBot and ScriptBot answer Node down by the same rule as
+// before (Repair slowly with a spare sibling, else Repair now), so now
+// inside the warning; makePagerBot({ reactSec }) sets how far inside.
+//
+// HOW TO READ THE CHANGES. A run is the same frame for frame until its first
+// Node down page; from there the node serves on (or leaves rotation later),
+// the traffic and the failures differ, and so do the draws. A table that
+// never meets one keeps every digit: the go/no-go (gate, leak only), the B7
+// 25:00 sweep, the pager-off controls, B10's bursts-only and leak-only rows,
+// ScriptBot with no Node down, and IdleBot everywhere. So do the schedule's
+// ask (B11; a Node down answered in its warning is still one decision) and
+// the mix shift (0.52 -> 0.66).
+//
+// B8, both kinds, random events off, cap 25:00 (SS_SWEEP=1), PagerBot
+// answering at 5 s (as before), 15 s and 25 s:
+//   seed    before C3  5 s        15 s       25 s      what ends the 25 s run
+//   0x5eed  6:49.1     24:17.8    21:12.2     7:07.0   Node down on the ALB at 6:42.9
+//   0x1234  8:46.4     survived   23:18.4    11:17.0   Node down on the ALB at 10:54.0
+//   0xabcd  8:29.3     survived   survived    6:31.2   Node down on the Compute at 6:08.3
+//   0x0f0f  7:30.0     survived   survived   11:28.5   Node down on the Compute and the DB at 11:04.6
+//   0x7777  9:58.1     survived   23:18.7    12:43.7   Node down on the CDN at 12:16.7 (pulled, under repair)
+//   median  8:29.3     25:00      23:18.7    11:17.0
+//   past 15:00  0/5    5/5        5/5         0/5
+//   past 20:00  0/5    5/5        5/5         0/5
+//   at 25:00    0/5    4/5        2/5         0/5
+// PagerBot per 10 after 10:00: 16.0-18.2 at 5 s (median 16.7), 16.0-17.9 at
+// 15 s. Min reputation of the 5 s survivors: 95.2, 88.1, 95.6, 66.5. IdleBot
+// is unchanged (median 4:09.1). With the events on as the preview ships them
+// (only the burst) the row is B10's PagerBot row below.
+// At 5 s and 15 s no run ends to Node down. The four that end before 25:00
+// (5 s 0x5eed; 15 s 0x5eed, 0x1234, 0x7777) all end the same way (traced
+// headless, .investigations/2026-12-08-on-call-phase-c/U15/end-*.txt): a
+// leak's rolling Restart on a fleet of five at the ASG's cap, so no surge
+// instance and one of five out, inside a Full-Text Flood at 81-88 rps. That
+// is B7's remaining cause ("Restart at the cap", the C2 table). At 25 s
+// every run ends to Node down again: pulled at 20 s, answered at 25, back at
+// 30 is B8's 10 s of total failure (down at 0, answered at 5, back at 10).
+//
+// AGAINST DIRECTION.md's predictions. At 5 s ("5/5 past 15:00; 3-4/5 at
+// 20:00; none ends to Node down; what is left is B7's causes"): met and
+// passed, 5/5 past 20:00 and 4/5 at 25:00, none to Node down, the one end
+// before 25:00 B7's cause. At 15 s ("same as 5 s"): the same 5/5 past 15:00
+// and 20:00 and no end to Node down, but 2/5 at 25:00 against 4/5 (the later
+// answers move the draws, and three runs meet the restart at the cap before
+// 25:00). At 25 s ("back near 8:29; runs end to Node down on the ALB, WAF or
+// Compute"): every run ends to Node down (the ALB twice, the Compute twice,
+// once with the DB, and the CDN once), but the median is 11:17.0, not near
+// 8:29.3. The leak is answered 20 s later too, which moves the draws: the
+// fatal page lands later on three seeds (10:54-12:16 against 7:27-9:55),
+// earlier on one (0xabcd 6:08.3) and at the same frame on 0x5eed. The
+// warning does the work either way: answered at 15 s no run ends to Node
+// down, at 25 s every run does.
+//
+// B10 (the gate, cap 20:00, bursts on):
+//   seed    IdleBot   PagerBot before  after     what ends the PagerBot run now
+//   0x5eed  4:03.5    5:28.3          10:45.1    TRAFFIC_BURST from 10:30.0
+//   0x1234  4:06.7    7:33.0           7:33.0    TRAFFIC_BURST from 7:30.0 (no Node down before it)
+//   0xabcd  4:08.6    8:53.9          10:03.4    TRAFFIC_BURST from 10:00.0
+//   0x0f0f  4:03.8    4:04.9           4:04.9    TRAFFIC_BURST from 4:00.0 (before 5:00)
+//   0x7777  4:06.5    7:55.8          12:02.6    TRAFFIC_BURST from 12:00.0
+//   median  4:06.5    7:33.0          10:03.4    reached 20:00: IdleBot 0/5, PagerBot 0/5
+// IdleBot keeps every digit. No PagerBot run ends to Node down any more;
+// every one ends inside a 3x burst. DIRECTION predicted "none ends to Node
+// down; at 3x about the leak-only, bursts-on row (median 10:03, 1/5)": met,
+// median 10:03.4 against that row's 10:03.4 (10:44.7 7:33.0 10:03.4 4:04.9
+// 19:03.1; C2 took its 1/5 to 0/5), three seeds ending at its digits.
+// The gate's cause check now counts a Node down only once its node is
+// pulled: one in its warning, or repaired in place, is still serving.
+// SS_SWEEP=1 (cap 20:00):
+//   both kinds, random events off       before 6:49.1 8:46.4 8:29.3 7:30.0 9:58.1, 0/5
+//                                       after  all five reach 20:00, minRep 88.1-96.8
+//   both kinds, bursts, + ALB + Compute before 5:40.7 5:38.4 12:33.0 6:43.4 5:38.1, median 5:40.7, 0/5
+//                                       after  5:40.7 11:35.9 8:35.9 15:17.2 5:38.9, median 8:35.9, 0/5
+// On the redundant board three runs end in a burst (0x7777 with one ALB of
+// the pair on its free repair) and two to Node down on a Compute that
+// PagerBot's Repair slowly pulled at once (its rule for a node with a spare
+// sibling): 0xabcd 50 s after the pull, 0x0f0f 18 s after a Compute and an
+// ALB were pulled together.
+//
+// B11 (the gate, RunbookPagerBot as shipped, cap 15:00):
+//   seed    before C3  after    alive in the window  decisions  per 10
+//   0x5eed  5:30.8     8:33.4   332 s                3          5.4
+//   0x1234  6:42.6     7:33.0   272 s                2          4.4
+//   0xabcd  5:20.4    13:22.8   600 s (full)         9          9.0
+//   0x0f0f  4:04.9     4:04.9    64 s                1          9.4
+//   0x7777  6:35.8     9:33.7   393 s                3          4.6
+//   median                                                      5.4 (before 8.0)
+// No run is shorter; 0xabcd now lives through its whole window, which the
+// gate pins (full windows 0/5 -> 1/5), and the per-10 median stays under 10.
+// Four end in a burst. 0xabcd ends 4.3 s into the runbook's rolling restart
+// of its Compute (it acts at 50%, after 13 s of failing, in a Read Heavy
+// shift at 62 rps: B11's "the runbook's own restart"), with Node down on the
+// WAF and the ALB in their warning, still serving (traced, end-b11-*.txt).
+// SS_SWEEP=1 (median per 10, the ends; before C3 in the B11 table):
+//   PagerBot, no runbook, as shipped          9.4   10:45.1 7:33.0 10:03.4 4:04.9 12:02.6
+//   RunbookTrustingBot (every leak to it)     2.3   4:02.5 4:02.6 15:00 7:24.8 9:33.7
+//   RunbookPagerBot, random events off        9.0   13:25.7 6:23.4 15:00 14:29.9 7:26.3
+//   RunbookPagerBot, + ALB + Compute          9.0   5:40.7 12:33.7 15:00 11:07.0 7:05.6
+//   PagerBot, no runbook, + ALB + Compute    11.4   5:40.7 11:35.9 8:35.9 15:00 5:38.9
+// RunbookTrustingBot's lone-node trap (4:02 on 0x5eed and 0x1234) is
+// unchanged. With the events off RunbookPagerBot no longer ends to Node down
+// on the ALB or WAF: four runs end during the runbook's own rolling restart
+// (one with an ALB in its warning), and 0xabcd reaches 15:00.
+//
+// C1 (the gate, pinned; cap 20:00, the 3x burst on):
+//   seed    ScriptBot before  after     what ends it now                        ScriptIdle before  after
+//   0x5eed  9:58.6            19:36.5   TRAFFIC_BURST from 19:30.0                9:02.5           11:30.8
+//   0x1234  8:03.8             7:05.2   TRAFFIC_BURST from 7:00.0, one ALB of     5:34.9            5:55.1
+//                                       the pair pulled by its free repair
+//   0xabcd  9:03.1            14:13.0   Node down on its first Compute, pulled    5:06.3            5:06.3
+//                                       by its free repair at 14:09.1
+//   0x0f0f  6:27.7            13:03.1   TRAFFIC_BURST from 13:00.0, one ALB of   11:37.2            7:35.5
+//                                       the pair pulled by its free repair
+//   0x7777  6:15.5            survived 20:00 (min reputation 77.3)                7:06.2            7:16.0
+//   median  8:03.8            14:13.0   reached 20:00: 0/5 -> 1/5                 7:06.2            7:16.0
+// The builds land at the same times (the money test is unchanged); end
+// money $3,559-26,999. No ScriptBot run ends to Node down on the WAF any
+// more (the C1 table's cause on three seeds): heard at once and answered at
+// 5 s, inside its warning, the WAF is repaired in place.
+// 0xabcd, traced (end-c1-script-0xabcd.txt): Node down on its first Compute
+// (a fleet of 2) and on the Cache at 14:03.7, both in their warning. At
+// 14:09.1 ScriptBot repairs the Cache in place and, the second Compute being
+// spare, chooses Repair slowly on the first, which pulls it: reputation
+// falls from 100 to 66 within a second and the run is over 3.9 s after the
+// pull, at 64 rps in a Search Storm, with no burst. The rule's free repair
+// was an outage it chose, and the spare did not carry it.
+// ScriptIdle: still 5/5 before 15:00 (5:06-11:30). It ends to Node down
+// left to its pull (the DB on 0x7777; the Cache, an ALB, the Search and the
+// ALB again on 0x5eed) or inside a burst (0x1234, 0xabcd, 0x0f0f, two of them
+// with a node pulled). DIRECTION: "5/5 before 15:00, at the first unanswered
+// pull of the WAF, DB, Search or S3 after 5:00, or an OOM where the runbook
+// holds": the 5/5 holds; with the 3x burst still on (C6), the burst ends
+// three of the five.
+// The 20:00 gate's prediction (C7, "at least 4/5 with 2x bursts; not
+// predicted at 3x") is not this unit's: at 3x ScriptBot reaches 20:00 on 1/5.
+// SS_SWEEP=1, one cause at a time (ScriptBot, the same seeds):
+//   random events off (Node down alone)  before median 7:38.8, 0/5; after all five reach 20:00 (minRep 63.0-88.9)
+//   no Node down (mix down 0), bursts    unchanged, 7:33.7 survived 12:36.0 12:03.5 survived, median 12:36.0, 2/5
+//   ScriptIdle, random events off        before 6:43.7 9:18.3 6:51.5 9:54.2 10:47.5, median 9:18.3
+//                                        after  7:02.9 10:42.0 7:08.0 11:27.1 9:26.3, median 9:26.3, 0/5
+// Node down alone no longer ends a ScriptBot run; the 3x burst is what is
+// left (C6 is the 2x burst). The C1 floor and ceiling are B10's PagerBot and
+// + ALB + Compute rows above (median 10:03.4 and 8:35.9, 0/5 each).
+//
+// The failover_proven replay (gate) is earned at the pull: PagerBot's free
+// repair pulls one ALB of the pair at 5:16, inside its warning, and the
+// trophy unlocks on the next poll at reputation 97.3 (before C3 at the page,
+// 98.8). DIRECTION: "earned; the outage is counted at the pull": met. The
+// replay now stops at 6:17 (see the test for why).
+// ---------------------------------------------------------------------------
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from "vitest";
 import { STATE, CONFIG, resetWorld, place, connect } from "../helpers/sim-world.mjs";
@@ -608,6 +787,7 @@ import {
   buyRunbook,
   canGoDown,
   canRepairNow,
+  downProbes,
   openDownPage,
   openLeakPage,
   pageNotice,
@@ -1357,6 +1537,7 @@ describe("Node down: the schedule", () => {
     expect(STATE.pager.nextPageAt).toBeGreaterThan(DOWN.unlockSec); // the slot passed
 
     // The same slot at 5:00: a Node down page, never on the Monitoring node.
+    // It opens failing its health checks (C3): no outage until the pull.
     STATE.elapsedGameTime = DOWN.unlockSec;
     STATE.pager.nextPageAt = DOWN.unlockSec;
     const outages = STATE.resilience.outages;
@@ -1364,8 +1545,9 @@ describe("Node down: the schedule", () => {
     expect(STATE.pager.pages).toHaveLength(1);
     const [page] = STATE.pager.pages;
     expect(page.kind).toBe("down");
+    expect(page.phase).toBe("warning");
     expect(nodes.slice(0, 3).map((n) => n.id)).toContain(page.serviceId);
-    expect(STATE.resilience.outages).toBe(outages + 1);
+    expect(STATE.resilience.outages).toBe(outages);
 
     // The real scheduler from a fresh clock: the slots at 3:00 and 4:00-4:20
     // find nothing, the first page is the first slot at or past 5:00.
@@ -1488,20 +1670,200 @@ describe("Node down: the schedule", () => {
   });
 });
 
-describe("Node down: the node", () => {
-  it("is offline from the page on, with no warning and no ramp, and nothing but a repair brings it back", () => {
-    vi.useFakeTimers(); // failRequest fades out on a 500 ms timer
+describe("Node down: the warning, failing health checks before the pull (C3)", () => {
+  it("serves normally for 20 s while three probes fail 10 s apart, then is pulled, the outage counted at the pull", () => {
+    vi.useFakeTimers();
+    const { compute } = survivalWorld({ rps: 5 });
+    runFor(10);
+    expect(DOWN.warningSec).toBe(20);
+    const outages = STATE.resilience.outages;
+    const served = STATE.requestsProcessed;
+    const failures = totalFailures();
+    const page = openDownPage(compute);
+    expect(page).toMatchObject({ kind: "down", phase: "warning", offline: false, repair: null });
+    expect(page.left).toBe(DOWN.warningSec);
+    expect(downProbes(page)).toEqual({ failed: 1, of: 3 });
+    // In rotation, at full capacity, nothing swept, no outage yet.
+    const probesSeen = [];
+    let pulledAt = null;
+    for (let i = 0; i < Math.round((DOWN.warningSec + 1) / DT); i++) {
+      if (page.phase === "warning") {
+        expect(isRoutable(compute)).toBe(true);
+        expect(pagerCapacityUnits(compute)).toBeNull();
+        expect(compute.getEffectiveCapacity()).toBe(CONFIG.services.compute.capacity);
+        expect(STATE.resilience.outages).toBe(outages);
+        const n = downProbes(page).failed;
+        if (probesSeen.at(-1)?.n !== n) probesSeen.push({ n, at: (i * DT).toFixed(1) });
+      }
+      tick();
+      if (pulledAt === null && page.phase === "down") pulledAt = (i + 1) * DT;
+    }
+    // 1 of 3 at the open, 2 of 3 at 10 s; the third is the pull, at 20 s.
+    expect(probesSeen).toEqual([
+      { n: 1, at: "0.0" },
+      { n: 2, at: "10.0" },
+    ]);
+    expect(pulledAt).toBeGreaterThanOrEqual(DOWN.warningSec - 1e-6);
+    expect(pulledAt).toBeLessThanOrEqual(DOWN.warningSec + DT + 1e-6);
+    expect(downProbes(page)).toEqual({ failed: 3, of: 3 });
+    // It served through the warning.
+    expect(STATE.requestsProcessed).toBeGreaterThan(served);
+    // Pulled: today's down node, one outage, and the lone Compute's traffic
+    // fails from then on.
+    expect(page).toMatchObject({ phase: "down", offline: true });
+    expect(isRoutable(compute)).toBe(false);
+    expect(compute.getEffectiveCapacity()).toBe(0);
+    expect(STATE.resilience.outages).toBe(outages + 1);
+    const atPull = totalFailures();
+    runFor(3);
+    expect(totalFailures()).toBeGreaterThan(Math.max(atPull, failures));
+  }, SHORT_TIMEOUT_MS);
+
+  it("no failure on the lone Compute during the warning: the same 20 s with no page at all fail the same", () => {
+    // The warning has NO effect on the node: the run is the same frame for
+    // frame as one with no page, until the pull.
+    vi.useFakeTimers();
+    const trace = (paged) => {
+      const { compute } = survivalWorld({ rps: 5 });
+      runFor(10);
+      if (paged) openDownPage(compute);
+      const out = [];
+      runFor(DOWN.warningSec - DT, () =>
+        out.push([STATE.requestsProcessed, totalFailures(), compute.queue.length, compute.processing.length])
+      );
+      vi.restoreAllMocks();
+      return out;
+    };
+    const quiet = trace(false);
+    const paged = trace(true);
+    expect(paged).toEqual(quiet);
+  }, SHORT_TIMEOUT_MS);
+
+  it("Repair now in the warning cancels the pull: a single point of failure never leaves rotation, 0 failures, no outage", () => {
+    // The lone Compute of the reference board, at the price of today's
+    // Repair now; the page closes 5 s after the press.
+    vi.useFakeTimers();
+    const { compute } = survivalWorld({ rps: 5 });
+    runFor(10);
+    const outages = STATE.resilience.outages;
+    const failures = totalFailures();
+    const page = openDownPage(compute);
+    runFor(PAGER_BOT_REACT_SEC);
+    const money = STATE.money;
+    const repairs = STATE.finances.expenses.repairs;
+    expect(canRepairNow(compute)).toBe(true);
+    expect(repairNow(compute)).toBe(true);
+    expect(STATE.money).toBe(money - repairNowCost(compute));
+    expect(STATE.finances.expenses.repairs).toBe(repairs + repairNowCost(compute));
+    expect(page).toMatchObject({ phase: "repairing", repair: "now", offline: false });
+    // Nothing more to do: no second charge, no slow repair to pull it.
+    expect(canRepairNow(compute)).toBe(false);
+    expect(repairNow(compute)).toBe(false);
+    expect(repairSlowly(compute)).toBe(false);
+    let closedAt = null;
+    let healthAtClose = null;
+    for (let i = 0; i < Math.round((DOWN.warningSec + 10) / DT); i++) {
+      expect(isRoutable(compute)).toBe(true);
+      tick();
+      if (closedAt === null && !compute.page) {
+        closedAt = (i + 1) * DT;
+        healthAtClose = compute.health;
+      }
+    }
+    expect(closedAt).toBeGreaterThanOrEqual(DOWN.repairNowSec - 1e-6);
+    expect(closedAt).toBeLessThanOrEqual(DOWN.repairNowSec + DT + 1e-6);
+    expect(page.closed).toBe("repair");
+    expect(totalFailures()).toBe(failures);
+    expect(STATE.resilience.outages).toBe(outages);
+    expect(STATE.pager.stats.fixed).toBe(1);
+    expect(healthAtClose).toBe(100); // repaired: fresh, as after a pull
+  }, SHORT_TIMEOUT_MS);
+
+  it("Repair slowly in the warning pulls the node at once: offline, what was on it ends, the outage counted, back in 60 s", () => {
+    vi.useFakeTimers();
     const { compute } = survivalWorld({ rps: 5 });
     runFor(10);
     const outages = STATE.resilience.outages;
     const page = openDownPage(compute);
+    runFor(3);
+    expect(STATE.resilience.outages).toBe(outages);
+    const repairs = STATE.finances.expenses.repairs;
+    expect(repairSlowly(compute)).toBe(true);
+    expect(STATE.finances.expenses.repairs).toBe(repairs); // free
+    expect(page).toMatchObject({ phase: "repairing", repair: "slow", offline: true });
+    expect(page.left).toBe(DOWN.repairSlowSec); // one clock, from the press
+    expect(isRoutable(compute)).toBe(false);
+    expect(STATE.resilience.outages).toBe(outages + 1);
+    expect(compute.queue).toHaveLength(0);
+    expect(compute.processing).toHaveLength(0);
+    expect(STATE.requests.some((r) => r.isMoving && r.target === compute)).toBe(false);
+    let backAt = null;
+    for (let i = 0; i < Math.round((DOWN.repairSlowSec + 1) / DT) && compute.page; i++) {
+      tick();
+      if (!compute.page) backAt = (i + 1) * DT;
+    }
+    expect(backAt).toBeGreaterThanOrEqual(DOWN.repairSlowSec - 1e-6);
+    expect(backAt).toBeLessThanOrEqual(DOWN.repairSlowSec + DT + 1e-6);
+    expect(STATE.resilience.outages).toBe(outages + 1);
+  }, SHORT_TIMEOUT_MS);
+
+  it("left alone it is pulled; Repair now is refused without the money and the pull comes all the same", () => {
+    const { compute } = survivalWorld();
+    const page = openDownPage(compute);
+    STATE.money = repairNowCost(compute) - 1;
+    expect(repairNow(compute)).toBe(false);
+    expect(STATE.money).toBe(repairNowCost(compute) - 1);
+    expect(page.phase).toBe("warning");
+    runFor(DOWN.warningSec + DT);
+    expect(page.phase).toBe("down");
+    expect(isRoutable(compute)).toBe(false);
+    // The leak's fixes are not this page's, in the warning either.
+    const { db } = survivalWorld();
+    const p2 = openDownPage(db);
+    expect(restartNode(db)).toBe(false);
+    expect(replaceNode(db)).toBe(false);
+    expect(p2.phase).toBe("warning");
+  });
+
+  it("every type that could go down still can: the warning on each, no exemption for managed types", () => {
+    resetWorld({ money: 1e9, gameMode: "survival" });
+    STATE.pager.enabled = true;
+    STATE.pager.nextPageAt = Infinity;
+    const types = Object.keys(CONFIG.services).filter((t) => !DOWN.excludeTypes.includes(t));
+    for (const type of types) {
+      const node = place(type);
+      const page = openDownPage(node);
+      expect(page?.phase, type).toBe("warning");
+    }
+    runFor(DOWN.warningSec + DT);
+    expect(STATE.pager.pages.every((p) => p.phase === "down")).toBe(true);
+    expect(STATE.resilience.outages).toBe(types.length);
+  });
+
+  it("the test hook opens a page already pulled, as Node down opened before the warning", () => {
+    const { db } = survivalWorld();
+    const outages = STATE.resilience.outages;
+    const page = openDownPage(db, { pulled: true });
+    expect(page).toMatchObject({ kind: "down", phase: "down", left: 0, offline: true, repair: null });
+    expect(STATE.resilience.outages).toBe(outages + 1);
+    expect(isRoutable(db)).toBe(false);
+  });
+});
+
+describe("Node down: the node", () => {
+  it("once pulled it is offline, and nothing but a repair brings it back", () => {
+    vi.useFakeTimers(); // failRequest fades out on a 500 ms timer
+    const { compute } = survivalWorld({ rps: 5 });
+    runFor(10);
+    const outages = STATE.resilience.outages;
+    const page = openDownPage(compute, { pulled: true });
     expect(page.kind).toBe("down");
     expect(page.phase).toBe("down");
     expect(page.offline).toBe(true);
     expect(compute.getEffectiveCapacity()).toBe(0);
     expect(pagerCapacityUnits(compute)).toBe(0);
     expect(isRoutable(compute)).toBe(false);
-    // One outage, counted when it went down.
+    // One outage, counted at the pull.
     expect(STATE.resilience.outages).toBe(outages + 1);
     // What was on it, or on its way to it, ended with it.
     expect(compute.queue).toHaveLength(0);
@@ -1548,7 +1910,7 @@ describe("Node down: the node", () => {
     expect(compute.repair()).toBe(true);
     expect(money - STATE.money).toBe(cost);
 
-    const page = openDownPage(compute);
+    const page = openDownPage(compute, { pulled: true });
     runFor(3);
     compute.health = 35;
     compute.breakerState = "open"; // tripped before it went down
@@ -1585,7 +1947,7 @@ describe("Node down: the node", () => {
 
   it("Repair now is refused without the money, and the node stays down", () => {
     const { compute } = survivalWorld();
-    const page = openDownPage(compute);
+    const page = openDownPage(compute, { pulled: true });
     STATE.money = repairNowCost(compute) - 1;
     expect(repairNow(compute)).toBe(false);
     expect(STATE.money).toBe(repairNowCost(compute) - 1);
@@ -1609,7 +1971,7 @@ describe("Node down: the node", () => {
     // Free, 60 s. (Money moves with traffic and upkeep; the repairs ledger
     // is what a repair is charged to.)
     const repairs = () => STATE.finances.expenses.repairs;
-    let page = openDownPage(compute);
+    let page = openDownPage(compute, { pulled: true });
     const spent = repairs();
     expect(repairSlowly(compute)).toBe(true);
     expect(repairs()).toBe(spent);
@@ -1623,7 +1985,7 @@ describe("Node down: the node", () => {
     expect(repairs()).toBe(spent);
 
     // Slow, then paid at 30 s: back 5 s after the payment.
-    page = openDownPage(compute);
+    page = openDownPage(compute, { pulled: true });
     repairSlowly(compute);
     runFor(30);
     expect(canRepairNow(compute)).toBe(true);
@@ -1635,7 +1997,7 @@ describe("Node down: the node", () => {
     expect(page.closed).toBe("repair");
 
     // With 5 s or less left, paying would buy nothing: refused, not charged.
-    page = openDownPage(compute);
+    page = openDownPage(compute, { pulled: true });
     repairSlowly(compute);
     runFor(DOWN.repairSlowSec - 4);
     const m = STATE.money;
@@ -1654,7 +2016,7 @@ describe("Node down: the node", () => {
     expect(repairNow(compute)).toBe(false);
     expect(repairSlowly(compute)).toBe(false);
 
-    const page = openDownPage(db);
+    const page = openDownPage(db, { pulled: true });
     deleteObject(db.id);
     tick();
     expect(page.closed).toBe("dropped");
@@ -1693,13 +2055,15 @@ describe("Node down: routing decides what it costs (the lesson)", () => {
 
   // Failures from the frame after `role` goes down until 5 s after the
   // repair `how` brings it back. The moment of the failure is left out: what
-  // was on the node then ended with it, on every board alike.
+  // was on the node then ended with it, on every board alike. The node goes
+  // down pulled (the test hook): this is the lesson after the pull, the
+  // warning's own tests are above.
   function lossDuringRepair(board, role, how) {
     vi.useFakeTimers();
     const nodes = survivalWorld({ rps: 5, board });
     runFor(20);
     const node = nodes[role];
-    expect(openDownPage(node)).not.toBeNull();
+    expect(openDownPage(node, { pulled: true })).not.toBeNull();
     tick();
     const before = totalFailures();
     expect(how(node)).toBe(true);
@@ -1734,7 +2098,7 @@ describe("Node down: routing decides what it costs (the lesson)", () => {
     vi.useFakeTimers();
     const { waf } = survivalWorld({ rps: 10 });
     runFor(10);
-    openDownPage(waf);
+    openDownPage(waf, { pulled: true });
     const breaches = STATE.failures.MALICIOUS;
     const blocked = STATE.score.maliciousBlocked;
     const noRoute = STATE.failuresByReason[FAIL_REASONS.NO_ROUTE] || 0;
@@ -1762,7 +2126,7 @@ describe("Node down: what was on the node ends, never in a DLQ", () => {
     compute.processQueue();
     expect(compute.processing.length).toBeGreaterThan(0);
     expect(compute.queue.length).toBeGreaterThan(0);
-    openDownPage(compute);
+    openDownPage(compute, { pulled: true });
     expect(reqs.every((r) => r.failed)).toBe(true);
     expect(dlq.parked ?? []).toHaveLength(0);
     expect(STATE.failuresByReason[FAIL_REASONS.NO_ROUTE]).toBe(12);
@@ -1801,7 +2165,7 @@ describe("Node down: what was on the node ends, never in a DLQ", () => {
       infgw.pending.push({ req: r, enqueuedAt: 0 });
       held.push(r);
     }
-    for (const node of [stream, gpu, infgw]) expect(openDownPage(node)).not.toBeNull();
+    for (const node of [stream, gpu, infgw]) expect(openDownPage(node, { pulled: true })).not.toBeNull();
     expect(held.every((r) => r.failed)).toBe(true);
     expect(stream.partitions.flat()).toHaveLength(0);
     expect(gpu.batch).toHaveLength(0);
@@ -1854,9 +2218,11 @@ describe("the down battery: 20 rps for 120 s with Node down on eight nodes", () 
     const attacksFlyingTo = (node) =>
       STATE.requests.filter((r) => r.isMoving && r.target === node && r.type === "MALICIOUS")
         .length;
+    // Each goes down already pulled (C3's test hook): this battery is the
+    // pulled node's; the warning battery below covers the pull itself.
     const down = (node) => {
       removedAttacks += attacksOn(node) + attacksFlyingTo(node);
-      expect(openDownPage(node)).not.toBeNull();
+      expect(openDownPage(node, { pulled: true })).not.toBeNull();
     };
     const script = {
       0: () => down(n.b),
@@ -1955,28 +2321,185 @@ describe("the down battery: 20 rps for 120 s with Node down on eight nodes", () 
   }, SHORT_TIMEOUT_MS);
 });
 
+describe("the warning battery (C3): 20 rps for 120 s with Node down pages in their warning on seven nodes", () => {
+  it("through the warning, the pull, a repair in place and a demolish, every request ends in finishRequest, failRequest or removeRequest", () => {
+    // The cardinal invariant across the pull itself. The down battery's
+    // board (a second Compute B, a second ALB L2), every page opened the way
+    // the scheduler opens it (its warning), on a fixed script:
+    //   B      page at 0, Repair slowly at 3 (pulled then; back at 63)
+    //   L2     page at 10, left alone: pulled at 30, Repair now at 32 (back at 37)
+    //   WAF    page at 40, Repair now at 45: repaired in place (closes at 50)
+    //   cache  page at 55, left alone: pulled at 75, Repair slowly at 76
+    //   db     page at 80, demolished at 85, still in its warning
+    //   cdn    page at 90, Repair now at 92: in place (closes at 97)
+    //   s3     page at 98 while A leaks (page at 98), Replace A at 105,
+    //          pulled at 118, Repair slowly at 119 (back after the script)
+    // Then traffic stops and the world drains to nothing, every spawned
+    // request counted once: served, failed, blocked, removed on a pulled
+    // node (an attack), or removed with the demolished node.
+    vi.useFakeTimers();
+    const board = () => {
+      const nodes = buildReferenceBoard();
+      const b = place("compute");
+      connect(nodes.alb, b);
+      for (const x of [nodes.cache, nodes.db, nodes.s3, nodes.search]) connect(b, x);
+      const l2 = place("alb");
+      connect(nodes.waf, l2);
+      connect(l2, nodes.compute);
+      connect(l2, b);
+      return { ...nodes, a: nodes.compute, b, l2 };
+    };
+    const n = survivalWorld({ rps: 20, board });
+
+    let removedAttacks = 0;
+    let removedDemolish = 0;
+    const attacksOn = (node) =>
+      [...node.queue, ...node.processing.map((job) => job.req)].filter((r) => r.type === "MALICIOUS").length;
+    const attacksFlyingTo = (node) =>
+      STATE.requests.filter((r) => r.isMoving && r.target === node && r.type === "MALICIOUS").length;
+    // A pull ends what is on the node and what flies to it: attacks removed.
+    const pulling = (node) => {
+      removedAttacks += attacksOn(node) + attacksFlyingTo(node);
+    };
+    const page = (node) => expect(openDownPage(node)?.phase).toBe("warning");
+    const script = {
+      0: () => page(n.b),
+      3: () => {
+        pulling(n.b);
+        expect(repairSlowly(n.b)).toBe(true);
+      },
+      10: () => page(n.l2),
+      32: () => expect(repairNow(n.l2)).toBe(true),
+      40: () => page(n.waf),
+      45: () => {
+        expect(repairNow(n.waf)).toBe(true);
+        expect(n.waf.page.offline).toBe(false);
+      },
+      55: () => page(n.cache),
+      76: () => expect(repairSlowly(n.cache)).toBe(true),
+      80: () => page(n.db),
+      85: () => {
+        expect(n.db.page.phase).toBe("warning");
+        removedDemolish += new Set([
+          ...n.db.queue,
+          ...n.db.processing.map((job) => job.req),
+          ...STATE.requests.filter((r) => r.target === n.db),
+        ]).size;
+        deleteObject(n.db.id);
+      },
+      90: () => page(n.cdn),
+      92: () => expect(repairNow(n.cdn)).toBe(true),
+      98: () => {
+        page(n.s3);
+        expect(openLeakPage(n.a)).not.toBeNull();
+      },
+      105: () => expect(replaceNode(n.a)).toBe(true),
+      119: () => {
+        expect(n.s3.page.phase).toBe("down");
+        expect(repairSlowly(n.s3)).toBe(true);
+      },
+    };
+
+    let spawned = 0;
+    const realSpawn = spawnRequest;
+    const seen = { pulls: 0, inRotationFrames: 0 };
+    // One frame by hand, as the down battery plays it, so the spawn and what
+    // a pulled node removes can be counted.
+    const frame = () => {
+      STATE.elapsedGameTime += DT;
+      STATE.services.forEach((s) => s.update(DT));
+      STATE.requests.slice().forEach((r) => r.update(DT));
+      STATE.spawnTimer += DT;
+      while (STATE.currentRPS > 0 && STATE.spawnTimer >= 1 / STATE.currentRPS) {
+        STATE.spawnTimer -= 1 / STATE.currentRPS;
+        realSpawn();
+        spawned++;
+      }
+      STATE.reputation = Math.min(100, STATE.reputation);
+      for (const p of STATE.pager.pages) {
+        if (p.kind !== "down") continue;
+        const node = STATE.services.find((s) => s.id === p.serviceId);
+        if (!node) continue;
+        if (p.offline) {
+          removedAttacks += attacksOn(node); // the frame's sweep
+        } else if (p.phase === "warning" && p.left - DT <= 0) {
+          pulling(node); // the warning runs out in this frame's updatePager
+          seen.pulls++;
+        } else {
+          seen.inRotationFrames++;
+        }
+      }
+      updatePager(DT);
+      vi.advanceTimersByTime(DT * 1000);
+    };
+    for (let i = 0; i < 1200; i++) {
+      const t = Math.round(i * DT * 10) / 10;
+      if (script[t]) script[t]();
+      frame();
+    }
+    // Three pulls by the clock (L2, cache, s3), the WAF and the CDN repaired
+    // in place, and frames with a page open on a node still serving.
+    expect(seen.pulls).toBe(3);
+    expect(seen.inRotationFrames).toBeGreaterThan(500);
+    expect(STATE.failuresByReason[FAIL_REASONS.BREACH]).toBeUndefined();
+    // B, L2, WAF and cdn repaired; A replaced; db dropped; the cache and s3
+    // under their slow repairs. Outages: B, L2, cache and s3 were pulled; the
+    // WAF and the CDN never left rotation, the db was demolished in its
+    // warning.
+    expect(STATE.pager.pages.map((p) => [STATE.services.find((x) => x.id === p.serviceId).type, p.phase])).toEqual([
+      ["cache", "repairing"],
+      ["s3", "repairing"],
+    ]);
+    expect(STATE.pager.stats.fixed).toBe(5);
+    expect(STATE.resilience.outages).toBe(4);
+
+    // Let the cache and s3 come back, then stop the traffic and drain.
+    STATE.currentRPS = 0;
+    for (let i = 0; i < 700; i++) frame();
+    expect(STATE.pager.stats.fixed).toBe(7);
+    vi.advanceTimersByTime(2000);
+    expect(STATE.pager.pages).toEqual([]);
+    expect(STATE.requests).toHaveLength(0);
+    for (const s of STATE.services) {
+      expect(s.queue, `${s.type} queue`).toHaveLength(0);
+      expect(s.processing, `${s.type} processing`).toHaveLength(0);
+      expect(s.incomingCount, `${s.type} incoming`).toBe(0);
+    }
+    const blocked = STATE.score.maliciousBlocked / CONFIG.survival.SCORE_POINTS.MALICIOUS_BLOCKED_SCORE;
+    expect(spawned).toBeGreaterThan(2000);
+    expect(STATE.requestsProcessed + totalFailures() + blocked + removedAttacks + removedDemolish).toBe(spawned);
+  }, SHORT_TIMEOUT_MS);
+});
+
 describe("Node down: failover_proven under On Call", () => {
   // redundantOnCallBoard (by onCallBoard, below): the redundancy the lesson
   // asks for.
 
-  it("the real scheduler takes a redundant ALB down, PagerBot repairs it for free, and the trophy is earned at 90+", () => {
+  it("the real scheduler takes a redundant ALB down, PagerBot's free repair pulls it, and the trophy is earned at the pull at 90+", () => {
     // Random events off, so the pager is the only source of an outage, and
     // PagerBot answers every page (it lets no leak reach its crash). Traced:
     // on this seed the first Node down page lands on one ALB of the pair at
-    // 5:10.3; failover_proven unlocks on the next poll with reputation at
-    // 98.8, and the free repair costs nothing (reputation never under 97.8
-    // to 8:00).
+    // 5:10.3 and fails its health checks; PagerBot answers at 5:16 with
+    // Repair slowly (its sibling is spare), which pulls it (C3: the outage
+    // is counted at the pull, never at the page), and failover_proven
+    // unlocks on the next poll with reputation at 97.3. The ALB is back at
+    // 6:16.1. Before C3 the page pulled it at once (unlock at 98.8). The run
+    // stops at 6:17: the next page, Node down on a Compute at 6:12.9, is
+    // pulled by the same free repair at 6:18.1 and its sibling fleet takes
+    // reputation to 84.5 by 6:30 while its ASG catches up; that is a second
+    // outage and not this replay's.
     const KEY = "serverSurvivalAchievements";
     globalThis.localStorage.removeItem(KEY);
     achievements._reloadForTests();
     let unlockedAt = null;
     let repAtUnlock = null;
     let firstDown = null;
+    let pulledAt = null;
     try {
       const r = withRandomEvents(false, () =>
         runSurvival({
           seed: 0xabcd,
-          capSec: 6 * 60 + 30,
+          capSec: 6 * 60 + 17,
           board: redundantOnCallBoard,
           autoRepair: true,
           money: 2000,
@@ -1986,6 +2509,7 @@ describe("Node down: failover_proven under On Call", () => {
             if (n === 1) achievements.onSessionStart();
             achievements.tick(SURVIVAL_DT);
             if (!firstDown) firstDown = state.pager.pages.find((p) => p.kind === "down") || null;
+            if (firstDown && pulledAt === null && firstDown.offline) pulledAt = state.elapsedGameTime;
             if (unlockedAt === null && achievements.isUnlocked("failover_proven")) {
               unlockedAt = state.elapsedGameTime;
               repAtUnlock = state.reputation;
@@ -2000,11 +2524,14 @@ describe("Node down: failover_proven under On Call", () => {
       expect(firstDown.closed).toBe("repair");
       expect(r.decisions.map((d) => d.kind)).toContain("repair-slow");
       expect(r.decisions.map((d) => d.kind)).not.toContain("repair-now");
-      // The trophy, from that page: no crash (PagerBot), no random event.
+      // Pulled by PagerBot's answer, inside the warning, not by the page.
+      expect(pulledAt).toBeGreaterThanOrEqual(firstDown.openedAt + PAGER_BOT_REACT_SEC - 1e-6);
+      expect(pulledAt).toBeLessThan(firstDown.openedAt + DOWN.warningSec);
+      // The trophy, from that pull: no crash (PagerBot), no random event.
       expect(r.pages.crashes).toBe(0);
       expect(STATE.resilience.outages).toBe(1);
-      expect(unlockedAt).toBeGreaterThanOrEqual(firstDown.openedAt);
-      expect(unlockedAt).toBeLessThan(firstDown.openedAt + 1);
+      expect(unlockedAt).toBeGreaterThanOrEqual(pulledAt);
+      expect(unlockedAt).toBeLessThan(pulledAt + 1);
       expect(repAtUnlock).toBeGreaterThanOrEqual(90);
       // ...and it rode the failure out: the free repair cost nothing visible.
       expect(r.minReputation).toBeGreaterThan(90);
@@ -2507,13 +3034,19 @@ describe("GO/NO-GO: IdleBot vs PagerBot on the survival harness", () => {
 
   it.runIf(SWEEP)("SS_SWEEP: B8, both page kinds (the Node down table at the top)", () => {
     // playGo pins the leak alone; this is the schedule as it ships, 1:1.
-    const both = ({ bot, events = false, seed }) =>
-      withRandomEvents(events, () =>
-        runSurvival({ seed, capSec: GO_CAP_SEC, board: onCallBoard, autoRepair: true, pager: true, bot })
+    // C3 adds PagerBot answering at 15 s and 25 s (makePagerBot's reactSec),
+    // and the cause of each end (b10Row: what was open, pulled or not).
+    const both = (label, opts) =>
+      b10Summarize(
+        label,
+        GO_SEEDS.map((seed) => playOnCall({ events: false, capSec: GO_CAP_SEC, ...opts, seed })),
+        GO_CAP_SEC
       );
-    summarize("B8 PagerBot, both kinds, random events off", GO_SEEDS.map((seed) => both({ bot: PagerBot, seed })));
-    summarize("B8 IdleBot, both kinds, random events off", GO_SEEDS.map((seed) => both({ bot: IdleBot, seed })));
-    summarize("B8 PagerBot, both kinds, random events ON", GO_SEEDS.map((seed) => both({ bot: PagerBot, events: true, seed })));
+    both("B8 PagerBot (5 s), both kinds, random events off", { bot: PagerBot });
+    both("B8 PagerBot at 15 s, both kinds, random events off", { bot: makePagerBot({ reactSec: 15 }) });
+    both("B8 PagerBot at 25 s, both kinds, random events off", { bot: makePagerBot({ reactSec: 25 }) });
+    both("B8 IdleBot, both kinds, random events off", { bot: IdleBot });
+    both("B8 PagerBot, both kinds, random events ON", { bot: PagerBot, events: true });
   }, GO_TIMEOUT_MS);
 });
 
@@ -2823,11 +3356,13 @@ function playOnCall({ bot, seed, board = onCallBoard, events = true, mix = null,
       })
     );
   const r = mix ? withMix(mix, run) : run();
+  // C3: `pulled` is whether the node had left rotation (a page in its
+  // warning, or repaired in place, ends nothing by itself).
   const downs = STATE.pager.pages
     .filter((p) => p.kind === "down")
     .map((p) => {
       const node = STATE.services.find((s) => s.id === p.serviceId);
-      return { type: node.type, spare: hasRedundantSibling(node), at: p.openedAt };
+      return { type: node.type, spare: hasRedundantSibling(node), at: p.openedAt, pulled: p.offline, phase: p.phase };
     });
   // A leak the runbook was restarting when the run ended, and on what.
   const runbookAtEnd = STATE.pager.pages
@@ -2839,24 +3374,31 @@ function playOnCall({ bot, seed, board = onCallBoard, events = true, mix = null,
   return { ...r, fired: [...fired], downs, burstAt, eventAtEnd: last, opens, runbookActs, runbookAtEnd };
 }
 
+// What a Node down page open at the end was doing: pulled (down, or under a
+// repair after the pull) or still in rotation (its warning, a repair in place).
+function downCause(d) {
+  const state = d.pulled ? (d.phase === "repairing" ? ", repairing" : "") : `, still in rotation (${d.phase})`;
+  return `Node down on the ${d.type}${d.spare ? " (has a sibling)" : ""} at ${formatGameTime(d.at)}${state}`;
+}
+
 function b10Row(r) {
   const end = r.survived ? `cap ${formatGameTime(r.endSec)}` : `over ${formatGameTime(r.endSec)}`;
   const what = [];
   if (!r.survived) {
-    for (const d of r.downs) {
-      what.push(`Node down on the ${d.type}${d.spare ? " (has a sibling)" : ""} at ${formatGameTime(d.at)}`);
-    }
+    for (const d of r.downs) what.push(downCause(d));
     if (r.eventAtEnd === "TRAFFIC_BURST") what.push(`in a TRAFFIC_BURST from ${formatGameTime(r.burstAt)}`);
   }
   return `${goRow(r)} events ${r.fired.join(",") || "-"} ${what.join("; ")}`;
 }
 
-function b10Summarize(label, runs) {
+function b10Summarize(label, runs, capSec = B10_CAP_SEC) {
+  const past = (sec) => runs.filter((r) => r.endSec >= sec - 1e-6).length;
   console.log(
-    `\n${label}, ${runs.length} seeds, cap ${formatGameTime(B10_CAP_SEC)}\n` +
+    `\n${label}, ${runs.length} seeds, cap ${formatGameTime(capSec)}\n` +
       runs.map(b10Row).join("\n") +
       `\n  median end ${formatGameTime(medianOf(runs.map((r) => r.endSec)))},` +
-      ` reached ${formatGameTime(B10_CAP_SEC)} ${runs.filter((r) => r.survived).length}/${runs.length}`
+      ` reached ${formatGameTime(capSec)} ${runs.filter((r) => r.survived).length}/${runs.length}` +
+      (capSec > 15 * 60 ? `, past 15:00 ${past(15 * 60)}/${runs.length}, past 20:00 ${past(20 * 60)}/${runs.length}` : "")
   );
 }
 
@@ -2894,7 +3436,9 @@ describe("B10: On Call as the preview ships it, IdleBot vs PagerBot (the idle te
     expect(b10.pager.filter((r) => r.survived).length).toBe(0);
     for (const r of b10.pager) {
       const seed = `0x${r.seed.toString(16)}`;
-      const spofDown = r.downs.some((d) => !d.spare);
+      // C3: only a node already pulled can end a run; one in its warning (or
+      // repaired in place) is still serving.
+      const spofDown = r.downs.some((d) => d.pulled && !d.spare);
       const burst = r.eventAtEnd === "TRAFFIC_BURST";
       expect(spofDown || burst, `${seed} ended to neither`).toBe(true);
     }
@@ -3136,7 +3680,7 @@ describe("B11: the Auto-restart runbook", () => {
     const { db } = survivalWorld({ rps: 5 });
     const page = openDownPage(db);
     expect(buyRunbook()).toBe(true);
-    runFor(30);
+    runFor(30); // through its warning (C3) to the pull
     expect(page.phase).toBe("down");
     expect(db.page).toBe(page);
   });
@@ -3291,9 +3835,7 @@ function b11Row(r, from) {
   const end = r.survived ? `cap ${formatGameTime(r.endSec)}` : `over ${formatGameTime(r.endSec)}`;
   const what = [];
   if (!r.survived) {
-    for (const d of r.downs || []) {
-      what.push(`Node down on the ${d.type}${d.spare ? " (has a sibling)" : ""} at ${formatGameTime(d.at)}`);
-    }
+    for (const d of r.downs || []) what.push(downCause(d));
     for (const a of r.runbookAtEnd || []) {
       what.push(`the runbook restarting the ${a.type} (${a.rolling ? "rolling" : "lone, offline"})`);
     }
@@ -3410,7 +3952,7 @@ describe("B11: PagerBot's decisions in the ten minutes after it buys the runbook
     }
   }, SHORT_TIMEOUT_MS);
 
-  it("the density, recorded not tuned: under the 10-12 target, and no game run lives through the ten minutes", () => {
+  it("the density, recorded not tuned: under the 10-12 target; since C3 one game run (0xabcd) lives through its ten minutes", () => {
     const game = b11Summarize("B11 RunbookPagerBot, On Call as shipped (TRAFFIC_BURST on), cap 15:00", b11.game);
     const ask = b11Summarize("B11 the schedule's ask, RunbookPagerBot, healthy board", b11.ask);
     const before = b11Summarize("B11 the schedule's ask, PagerBot, no runbook, same window", b11.askBefore);
@@ -3422,9 +3964,10 @@ describe("B11: PagerBot's decisions in the ten minutes after it buys the runbook
       expect(ask[i].n).toBeLessThan(before[i].n);
       expect(ask[i].per10).toBeLessThan(10);
     }
-    // As shipped, no run lives through the window (see the B11 table at the
-    // top for what ends them), and over the time alive the rate is under 10.
-    expect(game.every((w) => !w.full)).toBe(true);
+    // As shipped, one run lives through the window since C3 (0xabcd; before
+    // it none did: see the B11 and C3 tables at the top for what ends them),
+    // and over the time alive the rate is under 10.
+    expect(game.map((w) => w.full)).toEqual([false, false, true, false, false]);
     expect(medianOf(game.map((w) => w.per10))).toBeLessThan(10);
   }, SHORT_TIMEOUT_MS);
 
@@ -3644,9 +4187,11 @@ describe("C1: ScriptBot's build script", () => {
 // TODAY's rules (the C1 table at the top). Recorded, not a target: the gate
 // pins it digit for digit so that each later unit of phase C rewrites it.
 // C2 (no scale-in during a restart) moved 0x1234 from 8:35.2 to 8:03.8 (the
-// C2 table at the top); the other four and ScriptIdle are unchanged.
-const C1_SCRIPT_ENDS = ["9:58.6", "8:03.8", "9:03.1", "6:27.7", "6:15.5"];
-const C1_IDLE_ENDS = ["9:02.5", "5:34.9", "5:06.3", "11:37.2", "7:06.2"];
+// C2 table at the top); the other four and ScriptIdle are unchanged. C3 (the
+// Node down warning) moved every ScriptBot run and four ScriptIdle runs, and
+// 0x7777 reaches 20:00 (the C3 table at the top).
+const C1_SCRIPT_ENDS = ["19:36.5", "7:05.2", "14:13.0", "13:03.1", "20:00.0"];
+const C1_IDLE_ENDS = ["11:30.8", "5:55.1", "5:06.3", "7:35.5", "7:16.0"];
 const C1_BUILDS = [
   "0:00.1 0:00.1 0:00.1 3:00.1 3:00.1 3:02.0",
   "0:00.1 0:00.1 0:00.1 3:00.1 3:00.1 3:00.1",
@@ -3688,14 +4233,18 @@ describe("C1: the phase C baseline, ScriptBot and ScriptIdle on today's rules (B
     }
   }, SHORT_TIMEOUT_MS);
 
-  it("ScriptBot: no run reaches 20:00; each ends to a single point of failure going down or a burst (pinned)", () => {
+  it("ScriptBot: one run reaches 20:00 (C3); the others end to a pulled node with no spare or a burst (pinned)", () => {
     c1Summarize("C1 ScriptBot, On Call as the preview ships it (TRAFFIC_BURST on)", c1.script);
     expect(c1.script.map((r) => formatGameTime(r.endSec))).toEqual(C1_SCRIPT_ENDS);
+    expect(c1.script.map((r) => r.survived)).toEqual([false, false, false, false, true]);
     for (const r of c1.script) {
       const seed = `0x${r.seed.toString(16)}`;
-      expect(r.survived, seed).toBe(false);
-      const spofDown = r.downs.some((d) => !d.spare);
-      expect(spofDown || r.eventAtEnd === "TRAFFIC_BURST", `${seed} ended to neither`).toBe(true);
+      if (!r.survived) {
+        // C3: only a node already pulled can end a run; one in its warning
+        // (or repaired in place) is still serving.
+        const spofDown = r.downs.some((d) => d.pulled && !d.spare);
+        expect(spofDown || r.eventAtEnd === "TRAFFIC_BURST", `${seed} ended to neither`).toBe(true);
+      }
       expect(r.pages.crashes, seed).toBe(0);
       expect(r.decisions.length, seed).toBeGreaterThan(0);
     }

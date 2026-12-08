@@ -52,6 +52,18 @@
 //   Once a leak has reached the player the runbook control stays in the
 //   stack, so B6's and B9's "nothing left" checks read "only the runbook
 //   control left" (onlyRunbookLeft).
+// And from phase C unit 3's (the Node down warning):
+//   11. NODE DOWN WARNING. A Node down card opens failing its health checks
+//      ("PAGE · Compute is failing health checks", "Health checks failing:
+//      1 of 3. Pulled from rotation in 20s."), counts the probes and the
+//      seconds, and reads "is down" once the node is pulled; Repair now in
+//      it repairs in place ("is being repaired in place. Done in 5s."), the
+//      node never leaves rotation and the card closes with the warning's
+//      title; Repair slowly in it pulls at once; two warning cards on a
+//      phone are both chips a tap opens and both answer inside the warning;
+//      the three strings in all 11 locales. The B8 tests above open the
+//      page already pulled (openDownPage's `pulled` hook) where they are
+//      about the down card.
 // And from phase C unit 2's (the "+1" surge reading):
 //   10. SURGE. A restart's surge instance reads "+1" beside the fleet, never
 //      inside it: the AUTO label under the node and the tooltip's AUTO line
@@ -72,6 +84,7 @@ import { i18n } from "../../src/i18n.js";
 import { camera, cameraTarget, resetGame } from "../../game.js";
 import { createService, deleteObject } from "../../src/sim/topology.js";
 import { instanceCount, refreshSatellites, toggleAutoscaling } from "../../src/sim/autoscaling.js";
+import { isRoutable } from "../../src/sim/circuit-breaker.js";
 import { orbitCamera, resetCamera, toggleView } from "../../src/input/handlers.js";
 import {
     isOnCallPreview,
@@ -554,7 +567,8 @@ describe("cards: the two fixes", () => {
 describe("the Node down card (B8)", () => {
     it("says the node is down until repaired, with Repair now's price and Repair slowly free", () => {
         const db = build("db", 0);
-        const page = openDownPage(db);
+        // Pulled (C3: the warning is its own tests below).
+        const page = openDownPage(db, { pulled: true });
         syncOnCallUI();
         const card = cardOf(page);
         const cost = repairNowCost(db);
@@ -578,7 +592,7 @@ describe("the Node down card (B8)", () => {
 
     it("Repair now follows the money: disabled with a reason without it", () => {
         const compute = build("compute", 0);
-        const page = openDownPage(compute);
+        const page = openDownPage(compute, { pulled: true });
         const cost = repairNowCost(compute);
         STATE.money = cost - 1;
         syncOnCallUI();
@@ -597,7 +611,7 @@ describe("the Node down card (B8)", () => {
 
     it("Repair slowly: the card says when it is back, and Repair now can still speed it up", () => {
         const compute = build("compute", 0);
-        const page = openDownPage(compute);
+        const page = openDownPage(compute, { pulled: true });
         syncOnCallUI();
         const card = cardOf(page);
         const money = STATE.money;
@@ -623,7 +637,7 @@ describe("the Node down card (B8)", () => {
 
     it("Repair now pays, and the card closes with its result 5 s later", () => {
         const compute = build("compute", 0);
-        const page = openDownPage(compute);
+        const page = openDownPage(compute, { pulled: true });
         advance(7);
         syncOnCallUI();
         const card = cardOf(page);
@@ -669,7 +683,7 @@ describe("the Node down card (B8)", () => {
 
     it("re-renders on a locale switch, with no emoji", () => {
         const compute = build("compute", 0);
-        const page = openDownPage(compute);
+        const page = openDownPage(compute, { pulled: true });
         syncOnCallUI();
         const card = cardOf(page);
         quietly(() => i18n.setLocale("de"));
@@ -687,6 +701,143 @@ describe("the Node down card (B8)", () => {
         syncOnCallUI(0);
         expect(/\p{Extended_Pictographic}/u.test(stack().textContent)).toBe(false);
         expect(card.root.querySelectorAll("svg").length).toBeGreaterThan(0);
+    });
+});
+
+// ================================================ node down warning (C3)
+
+describe("the Node down warning card: failing health checks, then the pull (C3)", () => {
+    const WARN = (type) => `PAGE · ${type} is failing health checks`;
+    const probes = (n, s) => `Health checks failing: ${n} of 3. Pulled from rotation in ${s}s.`;
+
+    it("opens failing its health checks: the probes count up, the seconds count down, then the pull", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        const card = cardOf(page);
+        expect(card.root.classList.contains("oc-kind-down")).toBe(true);
+        expect(card.root.classList.contains("oc-phase-warning")).toBe(true);
+        expect(card.title.textContent).toBe(WARN("Compute"));
+        expect(card.body.textContent).toBe(probes(1, DOWN.warningSec));
+        // The buttons as today: Repair now at its price, Repair slowly free.
+        expect(card.repairNowLabel.textContent).toBe(`Repair now · $${repairNowCost(compute)}`);
+        expect(card.repairSlowLabel.textContent).toBe(`Repair slowly · free · ${DOWN.repairSlowSec}s`);
+        expect(card.repairNow.disabled).toBe(false);
+        expect(card.repairSlow.disabled).toBe(false);
+        expect(getPageRings()).toHaveLength(1);
+        expect(isRoutable(compute)).toBe(true);
+
+        advance(10.5);
+        syncOnCallUI(0);
+        expect(card.body.textContent).toBe(probes(2, DOWN.warningSec - 10));
+        advance(DOWN.warningSec - 10.5 - 1);
+        syncOnCallUI(0);
+        expect(page.phase).toBe("warning");
+        expect(card.body.textContent).toBe(probes(2, 1));
+        advance(1 + DT);
+        syncOnCallUI(0);
+        expect(page.phase).toBe("down");
+        expect(isRoutable(compute)).toBe(false);
+        expect(card.root.classList.contains("oc-phase-down")).toBe(true);
+        expect(card.title.textContent).toBe("PAGE · Compute is down");
+        expect(card.body.textContent).toBe("It stays down until you repair it.");
+    });
+
+    it("Repair now in the warning repairs in place: the node never leaves rotation, and the card closes 5 s later", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        advance(8);
+        syncOnCallUI();
+        const card = cardOf(page);
+        const money = STATE.money;
+        card.repairNow.click();
+        expect(STATE.money).toBe(money - repairNowCost(compute));
+        expect(page.phase).toBe("repairing");
+        expect(card.root.classList.contains("oc-phase-repairing")).toBe(true);
+        expect(card.title.textContent).toBe(WARN("Compute"));
+        expect(card.body.textContent).toBe(`Compute is being repaired in place. Done in ${DOWN.repairNowSec}s.`);
+        expect(card.repairNow.disabled).toBe(true);
+        expect(card.repairSlow.disabled).toBe(true);
+        let offline = false;
+        for (let i = 0; i < Math.round((DOWN.repairNowSec + 0.5) / DT); i++) {
+            advance(DT);
+            if (!isRoutable(compute)) offline = true;
+        }
+        expect(offline).toBe(false);
+        expect(compute.page).toBeNull();
+        expect(page.closed).toBe("repair");
+        syncOnCallUI(0);
+        expect(card.root.classList.contains("oc-done")).toBe(true);
+        // It never went down, so its result line keeps the warning's title.
+        expect(card.title.textContent).toBe(WARN("Compute"));
+        expect(card.body.textContent).toBe(`Fixed in ${8 + DOWN.repairNowSec}s.`);
+        syncOnCallUI(ONCALL_RESULT_SEC + 0.1);
+        expect(cardEls()).toEqual([]);
+    });
+
+    it("Repair slowly in the warning pulls the node at once: the card reads down, back in 60 s", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        advance(3);
+        syncOnCallUI();
+        const card = cardOf(page);
+        const money = STATE.money;
+        card.repairSlow.click();
+        expect(STATE.money).toBe(money);
+        expect(isRoutable(compute)).toBe(false);
+        expect(card.title.textContent).toBe("PAGE · Compute is down");
+        expect(card.body.textContent).toBe(`Compute is being repaired. Back up in ${DOWN.repairSlowSec}s.`);
+        expect(card.repairSlow.disabled).toBe(true);
+        expect(card.repairNow.disabled).toBe(false); // paying still speeds it up
+        advance(DOWN.repairSlowSec + 0.5);
+        syncOnCallUI(0);
+        expect(card.root.classList.contains("oc-done")).toBe(true);
+        expect(card.title.textContent).toBe("PAGE · Compute is down");
+    });
+
+    it("two warning cards at once on a phone: both chips, both open and both answered inside the warning", () => {
+        viewport(375, 812);
+        const outages = STATE.resilience.outages;
+        const a = openDownPage(build("alb", -12));
+        const b = openDownPage(build("waf", 12));
+        syncOnCallUI();
+        expect(cardEls().map((c) => Number(c.dataset.pageId))).toEqual([b.id, a.id]);
+        for (const page of [a, b]) {
+            const card = cardOf(page);
+            expect(card.root.classList.contains("oc-chip")).toBe(true);
+            card.head.click(); // open the chip
+            expect(card.root.classList.contains("oc-open")).toBe(true);
+            card.repairNow.click();
+            expect(page.phase).toBe("repairing");
+            expect(page.offline).toBe(false);
+        }
+        advance(DOWN.repairNowSec + 0.5);
+        expect([a.closed, b.closed]).toEqual(["repair", "repair"]);
+        expect(STATE.resilience.outages).toBe(outages); // never pulled, no outage
+    });
+
+    it("re-renders the warning on a locale switch, and its strings are in every locale with no emoji", () => {
+        const compute = build("compute", 0);
+        const page = openDownPage(compute);
+        syncOnCallUI();
+        const card = cardOf(page);
+        quietly(() => i18n.setLocale("de"));
+        const de = i18n.translations.de;
+        expect(card.title.textContent).toBe(de.oncall_down_warning_title.replace("{type}", "Compute"));
+        expect(card.body.textContent).toBe(
+            de.oncall_down_warning_body.replace("{n}", "1").replace("{total}", "3").replace("{s}", "20")
+        );
+        card.repairNow.click();
+        expect(card.body.textContent).toBe(
+            de.oncall_down_in_place.replace("{type}", "Compute").replace("{s}", String(DOWN.repairNowSec))
+        );
+        for (const code of Object.keys(i18n.translations)) {
+            for (const key of ["oncall_down_warning_title", "oncall_down_warning_body", "oncall_down_in_place"]) {
+                const v = i18n.translations[code][key];
+                expect(typeof v === "string" && v.trim().length > 0, `${code}.${key}`).toBe(true);
+                expect(/\p{Extended_Pictographic}/u.test(v), `${code}.${key}`).toBe(false);
+            }
+        }
     });
 });
 
@@ -814,12 +965,22 @@ describe("Monitoring decides when you hear about it (B9)", () => {
         const page = openDownPage(db);
         syncOnCallUI();
         const card = cardOf(page);
+        // C3: it opens failing its health checks, heard at once all the same.
         expect(card, "no Monitoring, and the card is there").toBeDefined();
-        expect(card.title.textContent).toBe("PAGE · SQL DB is down");
-        expect(card.body.textContent).toBe("It stays down until you repair it.");
+        expect(card.title.textContent).toBe("PAGE · SQL DB is failing health checks");
+        expect(card.body.textContent).toBe(
+            `Health checks failing: 1 of 3. Pulled from rotation in ${DOWN.warningSec}s.`
+        );
         expect(card.late.hidden).toBe(true);
         expect(card.root.classList.contains("oc-card-late")).toBe(false);
         expect(getPageRings()).toHaveLength(1);
+        // And after the pull, still no late line.
+        advance(DOWN.warningSec + DT);
+        syncOnCallUI(0);
+        expect(page.phase).toBe("down");
+        expect(card.title.textContent).toBe("PAGE · SQL DB is down");
+        expect(card.body.textContent).toBe("It stays down until you repair it.");
+        expect(card.late.hidden).toBe(true);
     });
 
     it("a silent page takes no slot and is not in the +N more count", () => {

@@ -14,7 +14,9 @@
 //     surge instance included) and drawn satellites. Mid-warning, mid-failing,
 //     mid-crash, mid-restart while the surge instance boots and mid-roll once
 //     it is up, a restart the runbook started (it closes as the runbook's),
-//     and Node down, down and repairing slowly. One of them runs a schedule
+//     and Node down, down and repairing slowly, and (phase C unit 3) in its
+//     warning (pulled on the original's frame, the outage at the pull) and
+//     repaired in place (in rotation through the load). One of them runs a schedule
 //     slot inside the stretch, with Math.random pinned the same for both,
 //     so the next page opens at the same second on the same node with the
 //     same id.
@@ -50,6 +52,7 @@ import {
     openDownPage,
     openLeakPage,
     pagerSaveData,
+    repairNow,
     repairSlowly,
     replaceNode,
     restartNode,
@@ -320,9 +323,10 @@ describe("a save keeps the open pages, and a load picks them up where they were"
 
     it("Node down, one down and one repairing slowly: both stay offline and the repair finishes on time", () => {
         const { db, alb } = buildBoard();
-        const down = openDownPage(db);
+        // Already pulled (C3's test hook); the warning has its own trips below.
+        const down = openDownPage(db, { pulled: true });
         const slow = openDownPage(alb);
-        expect(repairSlowly(alb)).toBe(true);
+        expect(repairSlowly(alb)).toBe(true); // in the warning: pulled at once
         advance(20);
         const trip = roundTrip(DOWN.repairSlowSec - 20 + 1);
         expectSameRun(trip);
@@ -338,6 +342,57 @@ describe("a save keeps the open pages, and a load picks them up where they were"
         const end = trip.second.at(-1);
         expect(end.pages.map((p) => p.id)).toEqual([down.id]);
         expect(end.nodes.find((n) => n.id === alb.id).routable).toBe(true);
+    });
+
+    it("C3: Node down mid-warning comes back failing its checks, in rotation, and is pulled on the original's frame", () => {
+        const { db } = buildBoard();
+        const outages = STATE.resilience.outages;
+        const page = openDownPage(db);
+        advance(7);
+        expect(page.phase).toBe("warning");
+        expect(page.offline).toBe(false);
+        const trip = roundTrip(DOWN.warningSec - 7 + 2);
+        expectSameRun(trip);
+        expect(trip.saved.pages[0]).toMatchObject({ phase: "warning", offline: false, repair: null });
+        expect(trip.loaded.pages[0].left).toBeCloseTo(DOWN.warningSec - 7, 6);
+        // Shaped like a live page, field for field.
+        expect(Object.keys(STATE.pager.pages[0] ?? page)).toEqual(Object.keys(page));
+        const at = (v) => v.nodes.find((n) => n.id === db.id);
+        expect(at(trip.loaded).routable).toBe(true);
+        expect(at(trip.loaded).capacity).toBe(db.config.capacity);
+        expect(phasesSeen(trip.second, page.id)).toEqual(["warning", "down"]);
+        const pulledAt = (frames) => frames.find((f) => f.pages[0]?.phase === "down").t;
+        expect(pulledAt(trip.second)).toBe(pulledAt(trip.first));
+        expect(at(trip.second.at(-1)).routable).toBe(false);
+        // One outage, at the pull: the saved run had none before it.
+        expect(STATE.resilience.outages).toBe(outages + 1);
+    });
+
+    it("C3: a repair in place stays in rotation through the load and closes on time", () => {
+        const { alb } = buildBoard();
+        const page = openDownPage(alb);
+        advance(4);
+        expect(repairNow(alb)).toBe(true);
+        advance(2);
+        expect(page).toMatchObject({ phase: "repairing", repair: "now", offline: false });
+        const trip = roundTrip(DOWN.repairNowSec);
+        expectSameRun(trip);
+        expect(trip.loaded.pages[0]).toMatchObject({ phase: "repairing", repair: "now", offline: false });
+        for (const f of trip.second) {
+            const n = f.nodes.find((x) => x.id === alb.id);
+            expect(n.routable).toBe(true);
+            expect(n.capacity).toBe(alb.config.capacity);
+        }
+        const end = trip.second.at(-1);
+        expect(end.pages).toEqual([]);
+        expect(end.stats.fixed).toBe(1);
+        // A slow repair saved as not offline (a hand-edited file) is pulled:
+        // only Repair now repairs in place.
+        const save = JSON.parse(localStorage.getItem(SAVE_KEY));
+        save.pager.pages[0].repair = "slow";
+        loadGameState(save);
+        expect(STATE.pager.pages[0]).toMatchObject({ phase: "repairing", repair: "slow", offline: true });
+        expect(isRoutable(node(alb.id))).toBe(false);
     });
 
     it("the schedule: the next slot opens the same page at the same second after a load", () => {
