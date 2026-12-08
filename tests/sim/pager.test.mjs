@@ -108,6 +108,23 @@
 // B12 (pages survive save and load) has its own file,
 // tests/sim/pager-save.test.mjs.
 //
+// And from C1's (phase C unit 1: the harness only, no product code; the bots
+// and boards live in tests/helpers/survival-run.mjs), at the bottom of the
+// file:
+//   - makePagerBot({ reactSec }): PagerBot's reaction delay, 5 s by default,
+//     which replays PagerBot's runs digit for digit; a longer delay answers
+//     that much later
+//   - two ways a bot hears a page: 'state' (when it opens: PagerBot and the
+//     runbook bots, so every table above) and 'notice' (once pageNotice()
+//     says it reached the player: a silent leak at its failures without
+//     Monitoring, at its warning with it, Node down at once)
+//   - hasRedundantSibling no longer counts a sibling with an open page
+//   - ScriptBot's build script: the fixed list, in order, each at the first
+//     frame the money covers its price plus $100, wired as
+//     redundantOnCallBoard is wired
+//   - the phase C baseline, ScriptBot and ScriptIdle (the C1 table below),
+//     pinned digit for digit so each later unit of phase C rewrites it
+//
 // ---------------------------------------------------------------------------
 // GO/NO-GO, measured 2026-12-08 on the survival-run harness (real resetGame,
 // animate()'s frame order, dt 0.1, Math.random pinned per seed), the first 5
@@ -359,6 +376,82 @@
 // lone Compute at 3:58.5 (6 s offline) ends 0x5eed and 0x1234 at 4:02.
 // With random events off every RunbookPagerBot run ends to Node down on the
 // ALB or WAF (with PagerBot, both kinds and no events: 6:49-9:58, B8).
+//
+// ---------------------------------------------------------------------------
+// C1, THE PHASE C BASELINE, measured 2026-12-08 on TODAY's rules (B10's
+// conditions: both page kinds 1:1, the unlock schedule, random events on so
+// only TRAFFIC_BURST fires at 3x, cap 20:00; the on-call board, auto-repair
+// on, $500 in the bank; nothing tuned). ScriptBot is the competent player of
+// phase C (../2026-12-08-on-call-phase-c/DIRECTION.md, "The competent
+// player"; tests/helpers/survival-run.mjs): it buys a fixed list in order,
+// each step at the first frame the money covers its price plus $100
+// (Monitoring $75, a second ALB behind the WAF $50, a second Compute $60 on
+// its own ASG wired as redundantOnCallBoard, the runbook $200 once offered,
+// that Compute to T2 $100 and T3 $160), hears pages through pageNotice (with
+// its Monitoring: at once) and answers 5 s later. A leak: Restart where the
+// restart surges, else Replace. Node down: Repair slowly with a spare
+// sibling (routable, same upstream, no page of its own), else Repair now.
+// ScriptIdle builds the same and never answers. The gate runs this table
+// and pins it.
+//
+//   seed    ScriptBot  what ended it                            ScriptIdle
+//   0x5eed  9:58.6     Node down on the WAF at 9:55.8             9:02.5
+//   0x1234  8:35.2     TRAFFIC_BURST from 8:30.0                  5:34.9
+//   0xabcd  9:03.1     Node down on the WAF at 8:58.7             5:06.3
+//   0x0f0f  6:27.7     Node down on the WAF at 6:23.7            11:37.2
+//   0x7777  6:15.5     TRAFFIC_BURST from 6:00.0, one Compute     7:06.2
+//                      out since 5:15.6 on the free repair
+//   median  8:35.2     reached 20:00: 0/5                         7:06.2
+//
+// Beside it (SS_SWEEP=1; same conditions, PagerBot, which never builds):
+//   floor, the on-call board (the B10 row)    5:28.3 7:33.0  8:53.9 4:04.9 7:55.8  median 7:33.0, 0/5
+//   ceiling, redundantOnCallBoard from 0:00   5:40.7 5:38.4 12:33.0 6:43.4 5:38.1  median 5:40.7, 0/5
+// The "ceiling" is no ceiling: the free board with PagerBot ends earlier than
+// ScriptBot on three seeds and than the floor on two, and its median is under
+// both (a burst at 5:30 ends three runs, the WAF going down two). The draws diverge from the first purchase
+// (each build draws a service id), so bots are compared by medians only.
+//
+// THE MONEY, the open risk DIRECTION.md left to this unit: $500 and the
+// income pay for the whole script, early. Monitoring, the ALB and the
+// Compute ($185) land together at 0:00.1 and leave $315. The runbook waits
+// for its offer, the first leak at 3:00 (heard at once with Monitoring); the
+// bank then holds $529-1,135, so the runbook and the T2 land at 3:00.1 on
+// every seed and the T3 at 3:00.1 on three, at 3:02.0 on 0x5eed and 3:04.3
+// on 0x7777. The script is done by 3:04.3 everywhere; the bank's lowest point
+// is $101-266, right after a build, and it ends at $2,142-7,445. DIRECTION's
+// "redundancy by about 6:00, if the money holds" was pessimistic: it lands at
+// 0:00.1. ScriptIdle builds at the same times (it would answer nothing
+// before 3:05 anyway). From $200 instead (the build-script test) the steps
+// wait for the money: the ALB at 1:14.2, the Compute at 1:59.7, the runbook
+// at 3:00.1, T2 at 3:13.5, T3 at 3:33.2. A 20:00 gate that fails on this
+// board does not fail on money.
+//
+// What ends ScriptBot is what the script leaves single, and the burst:
+//   - NODE DOWN ON THE ONE WAF (3 of 5): the run is over 2.8-4.4 s after the
+//     page opens, before ScriptBot's answer at 5 s (B8's finding at the
+//     traffic of minutes 6-10).
+//   - TRAFFIC_BURST (2 of 5), 5.2 s and 15.5 s into a 3x burst; on 0x7777
+//     one Compute was on its free 60 s repair (its sibling was up when it
+//     went down, so the rule chose Repair slowly) when the burst came.
+// SS_SWEEP=1, one cause at a time (ScriptBot, the same seeds):
+//   random events off (Node down alone)  8:58.0  6:31.6  7:38.8  6:41.4  8:59.0    median 7:38.8, 0/5
+//   no Node down (mix down 0), bursts    7:33.7 10:08.4 12:36.0 12:03.5 survived   median 12:03.5, 1/5
+//   ScriptIdle, random events off        6:43.7  9:18.3  6:51.5  9:54.2 10:47.5    median 9:18.3, 0/5
+// With the bursts off every run still ends to Node down (the WAF on three
+// seeds, a Compute, both ALBs down at once on 0xabcd); with Node down off the
+// 3x burst ends four of five runs on the grown board, 3.5-8.4 s into one.
+// Both causes are what phase C's C3 (the Node down warning) and C6 (the 2x
+// burst, decision 1) are about; nothing here is tuned.
+//
+// Against DIRECTION's predictions (they are for after phase C; today's
+// numbers are the control): ScriptIdle 5/5 before 15:00 as predicted
+// (5:06-11:37), ended by bursts on three seeds and by Node down on the Database
+// or a pile-up of downs on the other two. PagerBot, the floor, is unchanged.
+//
+// The paged-sibling rule (hasRedundantSibling, above) moved nothing that is
+// measured: the whole SS_SWEEP=1 output of this file, the redundant-board
+// rows of B10 and B11 and the failover_proven replay included, is the same
+// digit for digit before and after it.
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from "vitest";
@@ -373,11 +466,18 @@ import {
   totalFailures,
 } from "../helpers/reference-board.mjs";
 import {
+  BUILD_SCRIPT,
   IdleBot,
   PagerBot,
   PAGER_BOT_REACT_SEC,
   RunbookPagerBot,
   RunbookTrustingBot,
+  SCRIPT_BUFFER,
+  ScriptBot,
+  ScriptIdle,
+  makePagerBot,
+  onCallBoard,
+  redundantOnCallBoard,
   SURVIVAL_DT,
   formatGameTime,
   hasRedundantSibling,
@@ -2175,39 +2275,15 @@ describe("the surge battery: 30 rps for 120 s with surge restarts on four fleets
 
 // ============================================================ the go/no-go
 
-// The on-call board: the reference board as a player who kept building would
-// have it by minute ten. Compute at tier 3 on an ASG, Database, Cache and
-// Search at tier 3, auto-repair on. It is the board #74 is about: with the
-// pager off and nobody at the keyboard it survives the 25:00 cap on every
-// gate seed (random events off; see the table).
-function onCallBoard() {
-  const nodes = buildReferenceBoard();
-  for (const key of ["compute", "db", "cache", "search"]) {
-    nodes[key].upgrade();
-    nodes[key].upgrade();
-  }
-  if (!toggleAutoscaling(nodes.compute)) throw new Error("ASG did not turn on");
-  return nodes;
-}
-
-// The on-call board with the redundancy Node down's lesson asks for: a
-// second ALB behind the WAF and a second Compute (tier 3, its own ASG), each
-// ALB wired to both. (Its WAF, CDN, Cache, Database, S3 and Search are
-// still single.)
-function redundantOnCallBoard() {
-  const nodes = onCallBoard();
-  const c2 = place("compute");
-  c2.upgrade();
-  c2.upgrade();
-  const alb2 = place("alb");
-  connect(nodes.waf, alb2);
-  for (const lb of [nodes.alb, alb2]) {
-    for (const c of [nodes.compute, c2]) if (!lb.connections.includes(c.id)) connect(lb, c);
-  }
-  for (const x of [nodes.cache, nodes.db, nodes.s3, nodes.search]) connect(c2, x);
-  if (!toggleAutoscaling(c2)) throw new Error("ASG did not turn on");
-  return { ...nodes, c2, alb2 };
-}
+// The on-call board (onCallBoard, tests/helpers/survival-run.mjs): the
+// reference board as a player who kept building would have it by minute
+// ten. Compute at tier 3 on an ASG, Database, Cache and Search at tier 3,
+// auto-repair on. It is the board #74 is about: with the pager off and
+// nobody at the keyboard it survives the 25:00 cap on every gate seed
+// (random events off; see the table). redundantOnCallBoard, beside it, adds
+// a second ALB behind the WAF and a second Compute (tier 3, its own ASG),
+// each ALB wired to both (wireOnCallRedundancy, the wiring the build script
+// of phase C unit 1 uses too). Both moved to the harness in C1, unchanged.
 
 // Random events on or off for one run. Off isolates the pager: with them on,
 // a SERVICE_OUTAGE on the one ALB or Compute ends most runs before minute
@@ -2720,6 +2796,16 @@ describe("B10: On Call as the preview ships it, IdleBot vs PagerBot (the idle te
     expect(medianOf(b10.pager.map((r) => r.endSec))).toBeGreaterThan(
       medianOf(b10.idle.map((r) => r.endSec)) + 120
     );
+  }, SHORT_TIMEOUT_MS);
+
+  it("C1: PagerBot built with the default reactSec replays these runs digit for digit", () => {
+    // makePagerBot({ reactSec }) is how phase C delays PagerBot's answer; its
+    // default is today's 5 s, so the tables above stand as they are.
+    expect(PAGER_BOT_REACT_SEC).toBe(5);
+    for (let i = 0; i < 2; i++) {
+      const again = playOnCall({ bot: makePagerBot({ reactSec: PAGER_BOT_REACT_SEC }), seed: GO_SEEDS[i] });
+      expect(again).toEqual(b10.pager[i]);
+    }
   }, SHORT_TIMEOUT_MS);
 
   it.runIf(SWEEP)("SS_SWEEP: B10's two causes, one at a time, and the redundant board", () => {
@@ -3248,4 +3334,284 @@ describe("B11: PagerBot's decisions in the ten minutes after it buys the runbook
     b11Summarize("B11 RunbookPagerBot, + ALB + Compute", rows(RunbookPagerBot, { board: redundantOnCallBoard }));
     b11Summarize("B11 PagerBot, no runbook, + ALB + Compute, same window", rows(PagerBot, { board: redundantOnCallBoard }));
   }, B11_TIMEOUT_MS);
+});
+
+// ================================================ C1: the phase C harness
+
+// One bot driven by hand on a survivalWorld (the pager's scheduler parked,
+// so only the pages a test opens are open): frames, and the bot after each
+// whole second of game time, as the harness plays. Returns its decisions
+// with the second each was made at.
+function driveBot(bot, seconds) {
+  const decisions = [];
+  const ctx = {
+    t: 0,
+    decide(kind) {
+      decisions.push({ t: ctx.t, kind });
+    },
+  };
+  const frames = Math.round(seconds / DT);
+  for (let i = 0; i < frames; i++) {
+    tick();
+    const n = Math.round(STATE.elapsedGameTime / DT);
+    if (n % 10 === 0) {
+      ctx.t = n / 10;
+      bot(STATE, ctx);
+    }
+  }
+  return decisions;
+}
+
+describe("C1: PagerBot's reaction delay, and the two ways a bot hears a page", () => {
+  it("reactSec: the default is today's 5 s, and a longer one answers that much later", () => {
+    expect(PAGER_BOT_REACT_SEC).toBe(5);
+    for (const [bot, at] of [
+      [PagerBot, 5],
+      [makePagerBot(), 5],
+      [makePagerBot({ reactSec: 15 }), 15],
+      [makePagerBot({ reactSec: 25 }), 25],
+    ]) {
+      const { compute } = survivalWorld({ rps: 5 });
+      openLeakPage(compute); // a lone node: PagerBot Replaces it
+      expect(driveBot(bot, 30)).toEqual([{ t: at, kind: "replace" }]);
+    }
+  });
+
+  it("'state' hears a page when it opens; 'notice' hears a silent leak only at its failures without Monitoring", () => {
+    // Without Monitoring the leak is silent for its 45 s warning (B9): the
+    // 'notice' bot answers 5 s after the first second it sees the failures,
+    // never during the warning, while 'state' (PagerBot) answers at 5 s.
+    let { compute } = survivalWorld({ rps: 5 });
+    openLeakPage(compute);
+    expect(driveBot(makePagerBot(), 10)).toEqual([{ t: 5, kind: "replace" }]);
+
+    ({ compute } = survivalWorld({ rps: 5 }));
+    const page = openLeakPage(compute);
+    const late = driveBot(makePagerBot({ hearing: "notice" }), LEAK.warningSec + 10);
+    expect(late).toHaveLength(1);
+    expect(late[0].kind).toBe("replace");
+    expect(late[0].t).toBeGreaterThanOrEqual(LEAK.warningSec + PAGER_BOT_REACT_SEC);
+    expect(late[0].t).toBeLessThanOrEqual(LEAK.warningSec + PAGER_BOT_REACT_SEC + 1);
+    expect(page.phase).toBe("failing"); // answered in its failures, as the player hears it
+    expect(page.closed).toBe("replace");
+  });
+
+  it("'notice' hears the leak at its warning with Monitoring, and Node down at once either way", () => {
+    // A page opens inside a frame (here the first, at 0.1 s, as the
+    // scheduler opens one): the 'notice' bot hears it at its next second and
+    // answers 5 s after that, the same second 'state' answers 5 s after the
+    // page opened. So with Monitoring the two ways play the same.
+    const answer = (hearing, monitoring, open) => {
+      const { compute } = survivalWorld({ rps: 5 });
+      if (monitoring) place("monitor");
+      tick();
+      open(compute);
+      return driveBot(makePagerBot({ hearing }), 10);
+    };
+    expect(answer("notice", true, openLeakPage)).toEqual([{ t: 6, kind: "replace" }]);
+    expect(answer("state", true, openLeakPage)).toEqual([{ t: 6, kind: "replace" }]);
+    // Node down is loud: heard at once with no Monitoring on the board.
+    expect(answer("notice", false, openDownPage)).toEqual([{ t: 6, kind: "repair-now" }]);
+    expect(answer("state", false, openDownPage)).toEqual([{ t: 6, kind: "repair-now" }]);
+  });
+
+  it("a sibling with an open page of its own is not spare", () => {
+    // Two tier-2 Computes behind the one ALB, each wired like the other.
+    const computePair = () => {
+      const nodes = buildReferenceBoard();
+      nodes.compute.upgrade();
+      const twin = place("compute");
+      twin.upgrade();
+      connect(nodes.alb, twin);
+      for (const x of [nodes.cache, nodes.db, nodes.s3, nodes.search]) connect(twin, x);
+      return { ...nodes, twin };
+    };
+    let { compute, twin } = survivalWorld({ rps: 5, board: computePair });
+    expect(hasRedundantSibling(compute)).toBe(true);
+    // The twin leaks: still routable (the warning), but not a spare.
+    openLeakPage(twin);
+    expect(isRoutable(twin)).toBe(true);
+    expect(hasRedundantSibling(compute)).toBe(false);
+    expect(hasRedundantSibling(twin)).toBe(true); // the Compute has no page
+    expect(replaceNode(twin)).toBe(true);
+    expect(hasRedundantSibling(compute)).toBe(true);
+
+    // So Node down on the Compute while its twin leaks is a Repair now...
+    ({ compute, twin } = survivalWorld({ rps: 5, board: computePair }));
+    openDownPage(compute);
+    openLeakPage(twin);
+    expect(driveBot(PagerBot, 6)).toEqual([
+      { t: 5, kind: "repair-now" },
+      { t: 5, kind: "replace" },
+    ]);
+    // ...and with the twin healthy, the free one.
+    ({ compute } = survivalWorld({ rps: 5, board: computePair }));
+    openDownPage(compute);
+    expect(driveBot(PagerBot, 6)).toEqual([{ t: 5, kind: "repair-slow" }]);
+  });
+});
+
+// The wiring of a board by role: each node's links, in order, as the roles
+// they lead to.
+function wiringByRole(nodes) {
+  const roleOf = new Map();
+  for (const [role, node] of Object.entries(nodes)) if (role !== "bottleneck") roleOf.set(node.id, role);
+  const out = {};
+  for (const [role, node] of Object.entries(nodes)) {
+    if (role !== "bottleneck") out[role] = node.connections.map((id) => roleOf.get(id) ?? id);
+  }
+  return out;
+}
+
+describe("C1: ScriptBot's build script", () => {
+  it("buys the fixed list in order, each at the first frame the money covers its price plus $100", () => {
+    // $200 in the bank, so the steps wait for the money (the tables start
+    // with $500, where the first three land at once).
+    const seen = [];
+    let nodes = null;
+    const r = withRandomEvents(false, () =>
+      runSurvival({
+        seed: GO_SEEDS[0],
+        capSec: 8 * 60,
+        board: () => (nodes = onCallBoard()),
+        money: 200,
+        autoRepair: true,
+        pager: true,
+        bot: ScriptBot,
+        // After each frame and before the bot's build step on it: the money
+        // it sees, and whether the runbook is on offer yet.
+        onFrame: (state, n) => {
+          seen[n] = { money: state.money, offered: !!state.pager.runbookOffered };
+        },
+      })
+    );
+    console.log(
+      `C1 build script from $200, 0x${r.seed.toString(16)}: ` +
+        r.builds.map((b) => `${b.step} ${formatGameTime(b.t)} ($${b.money.toFixed(0)} left)`).join(", ")
+    );
+    expect(r.builds.map((b) => b.step)).toEqual(BUILD_SCRIPT.map((s) => s.step));
+    expect(SCRIPT_BUFFER).toBe(100);
+    let prev = 0;
+    let leftAfterPrev = null;
+    r.builds.forEach((b, i) => {
+      const step = BUILD_SCRIPT[i];
+      const need = step.price() + SCRIPT_BUFFER;
+      const ready = (m) => step.step !== "runbook" || seen[m].offered;
+      const n = Math.round(b.t / SURVIVAL_DT);
+      // The money covered price + $100 when it landed...
+      expect(ready(n), step.step).toBe(true);
+      expect(b.money + step.price(), step.step).toBeGreaterThanOrEqual(need - 1e-9);
+      // ...and on no earlier frame since the step before it landed.
+      if (n > prev) {
+        if (i > 0) expect(!ready(prev) || leftAfterPrev < need, `${step.step}, frame ${prev}`).toBe(true);
+        for (let m = prev + 1; m < n; m++) {
+          expect(!ready(m) || seen[m].money < need, `${step.step}, frame ${m}`).toBe(true);
+        }
+      }
+      prev = n;
+      leftAfterPrev = b.money;
+    });
+    // At least one step had to wait for the money, so the rule was tested.
+    expect(r.builds.some((b, i) => i > 0 && i !== 3 && b.t > r.builds[i - 1].t + 1)).toBe(true);
+    expect(r.decisions.length).toBeGreaterThan(0); // and it answered pages
+
+    // What it built: Monitoring, the second ALB and the second Compute at
+    // tier 3 on its ASG, wired exactly as redundantOnCallBoard wires them,
+    // and the runbook.
+    const extra = (type, known) => STATE.services.filter((s) => s.type === type && s !== known);
+    expect(extra("monitor", null)).toHaveLength(1);
+    const [alb2] = extra("alb", nodes.alb);
+    const [c2] = extra("compute", nodes.compute);
+    expect(c2.tier).toBe(3);
+    expect(c2.asgEnabled).toBe(true);
+    expect(STATE.pager.runbook).toBe(true);
+    const built = wiringByRole({ ...nodes, alb2, c2 });
+    resetWorld({ money: 1e9, gameMode: "survival" });
+    expect(built).toEqual(wiringByRole(redundantOnCallBoard()));
+    expect(built.waf).toEqual(["alb", "alb2"]);
+    expect(built.alb2).toEqual(["compute", "c2"]);
+    expect(built.c2).toEqual(["cache", "db", "s3", "search"]);
+  }, SHORT_TIMEOUT_MS);
+});
+
+// The phase C baseline: ScriptBot and ScriptIdle under B10's conditions, on
+// TODAY's rules (the C1 table at the top). Recorded, not a target: the gate
+// pins it digit for digit so that each later unit of phase C rewrites it.
+const C1_SCRIPT_ENDS = ["9:58.6", "8:35.2", "9:03.1", "6:27.7", "6:15.5"];
+const C1_IDLE_ENDS = ["9:02.5", "5:34.9", "5:06.3", "11:37.2", "7:06.2"];
+const C1_BUILDS = [
+  "0:00.1 0:00.1 0:00.1 3:00.1 3:00.1 3:02.0",
+  "0:00.1 0:00.1 0:00.1 3:00.1 3:00.1 3:00.1",
+  "0:00.1 0:00.1 0:00.1 3:00.1 3:00.1 3:00.1",
+  "0:00.1 0:00.1 0:00.1 3:00.1 3:00.1 3:00.1",
+  "0:00.1 0:00.1 0:00.1 3:00.1 3:00.1 3:04.3",
+];
+
+function c1Row(r) {
+  const builds = r.builds.map((b) => `${b.step} ${formatGameTime(b.t)}`).join(", ");
+  return `${b10Row(r)}\n        builds: ${builds}; min money $${r.minMoney.toFixed(0)}, end money $${r.endMoney.toFixed(0)}`;
+}
+
+function c1Summarize(label, runs) {
+  console.log(
+    `\n${label}, ${runs.length} seeds, cap ${formatGameTime(B10_CAP_SEC)}\n` +
+      runs.map(c1Row).join("\n") +
+      `\n  median end ${formatGameTime(medianOf(runs.map((r) => r.endSec)))},` +
+      ` reached ${formatGameTime(B10_CAP_SEC)} ${runs.filter((r) => r.survived).length}/${runs.length}`
+  );
+}
+
+describe("C1: the phase C baseline, ScriptBot and ScriptIdle on today's rules (B10's conditions)", () => {
+  const c1 = {};
+  beforeAll(() => {
+    c1.script = GO_SEEDS.map((seed) => playOnCall({ bot: ScriptBot, seed }));
+    c1.idle = GO_SEEDS.map((seed) => playOnCall({ bot: ScriptIdle, seed }));
+  }, B10_TIMEOUT_MS);
+
+  it("the money: $500 and the income pay for the whole script by 3:04.3 on every seed", () => {
+    for (const runs of [c1.script, c1.idle]) {
+      expect(runs.map((r) => r.builds.map((b) => formatGameTime(b.t)).join(" "))).toEqual(C1_BUILDS);
+      for (const r of runs) {
+        expect(r.builds.map((b) => b.step)).toEqual(BUILD_SCRIPT.map((s) => s.step));
+        // The bank's lowest point is right after a build: never under the
+        // $100 the script keeps, so the money never ran short.
+        expect(r.minMoney).toBeGreaterThanOrEqual(SCRIPT_BUFFER);
+      }
+    }
+  }, SHORT_TIMEOUT_MS);
+
+  it("ScriptBot: no run reaches 20:00; each ends to a single point of failure going down or a burst (pinned)", () => {
+    c1Summarize("C1 ScriptBot, On Call as the preview ships it (TRAFFIC_BURST on)", c1.script);
+    expect(c1.script.map((r) => formatGameTime(r.endSec))).toEqual(C1_SCRIPT_ENDS);
+    for (const r of c1.script) {
+      const seed = `0x${r.seed.toString(16)}`;
+      expect(r.survived, seed).toBe(false);
+      const spofDown = r.downs.some((d) => !d.spare);
+      expect(spofDown || r.eventAtEnd === "TRAFFIC_BURST", `${seed} ended to neither`).toBe(true);
+      expect(r.pages.crashes, seed).toBe(0);
+      expect(r.decisions.length, seed).toBeGreaterThan(0);
+    }
+  }, SHORT_TIMEOUT_MS);
+
+  it("ScriptIdle: the same board, nobody answering, loses before 15:00 on every seed (pinned)", () => {
+    c1Summarize("C1 ScriptIdle, On Call as the preview ships it (TRAFFIC_BURST on)", c1.idle);
+    expect(c1.idle.map((r) => formatGameTime(r.endSec))).toEqual(C1_IDLE_ENDS);
+    for (const r of c1.idle) {
+      const seed = `0x${r.seed.toString(16)}`;
+      expect(r.decisions, seed).toEqual([]);
+      expect(r.survived, seed).toBe(false);
+      expect(r.endSec, seed).toBeLessThan(15 * 60);
+      // The runbook it bought answered leaks for it.
+      expect(r.pages.runbookFixes, seed).toBeGreaterThan(0);
+    }
+  }, SHORT_TIMEOUT_MS);
+
+  it.runIf(SWEEP)("SS_SWEEP: the floor and the ceiling beside it, and ScriptBot's causes one at a time", () => {
+    const sweep = (label, opts) => c1Summarize(label, GO_SEEDS.map((seed) => playOnCall({ ...opts, seed })));
+    sweep("C1 floor: PagerBot, on-call board, never builds (the B10 row)", { bot: PagerBot });
+    sweep("C1 ceiling: PagerBot, redundantOnCallBoard from 0:00", { bot: PagerBot, board: redundantOnCallBoard });
+    sweep("C1 ScriptBot, random events off (Node down without the bursts)", { bot: ScriptBot, events: false });
+    sweep("C1 ScriptBot, no Node down (mix down 0), TRAFFIC_BURST on", { bot: ScriptBot, mix: { down: 0 } });
+    sweep("C1 ScriptIdle, random events off", { bot: ScriptIdle, events: false });
+  }, B10_TIMEOUT_MS);
 });
